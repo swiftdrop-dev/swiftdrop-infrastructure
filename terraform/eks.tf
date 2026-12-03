@@ -136,18 +136,14 @@ module "eks" {
       }
     },
     {
-      # CI deploys only into the application namespace.
+      # CI deploys only into the application namespace. The AWS-managed AmazonEKSEditPolicy has a fixed
+      # rule set without CRDs, so helm could not manage the chart's ExternalSecrets. Instead the role
+      # joins a Kubernetes group that the platform chart binds to the in-cluster `edit` ClusterRole in
+      # the swiftdrop namespace only (helm/platform/templates/ci-rbac.yaml). `edit` aggregates the
+      # External Secrets CRDs and cannot create Roles or RoleBindings.
       ci = {
-        principal_arn = aws_iam_role.ci_deploy.arn
-        policy_associations = {
-          edit = {
-            policy_arn = "arn:${local.partition}:eks::aws:cluster-access-policy/AmazonEKSEditPolicy"
-            access_scope = {
-              type       = "namespace"
-              namespaces = [local.namespace]
-            }
-          }
-        }
+        principal_arn     = aws_iam_role.ci_deploy.arn
+        kubernetes_groups = [local.ci_deployers_group]
       }
     },
   )

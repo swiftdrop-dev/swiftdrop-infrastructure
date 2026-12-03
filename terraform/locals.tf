@@ -27,6 +27,8 @@ locals {
   api_host = "${var.api_subdomain}.${var.hosted_zone_name}"
 
   namespace = "swiftdrop"
+  # Kubernetes group of the CI deploy role (eks.tf access entry, bound in helm/platform ci-rbac.yaml).
+  ci_deployers_group = "swiftdrop:ci-deployers"
 
   tags = {
     Project     = var.project

@@ -12,6 +12,11 @@ tag="${1:?usage: $0 <image-tag (git SHA pushed to ECR)>}"
 "$ROOT/scripts/render-values.sh"
 use_cluster
 
+# The namespace comes first: the platform chart binds the CI deploy group inside it.
+log "Ensuring namespace $NAMESPACE"
+kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl label namespace "$NAMESPACE" app.kubernetes.io/part-of=swiftdrop --overwrite >/dev/null
+
 if [[ -z "${SKIP_PLATFORM:-}" ]]; then
   log "Installing the platform chart into kube-system"
   helm dependency build "$ROOT/helm/platform" >/dev/null
@@ -20,10 +25,6 @@ if [[ -z "${SKIP_PLATFORM:-}" ]]; then
     -f "$ROOT/helm/platform/values-generated.yaml" \
     --wait --timeout 10m
 fi
-
-log "Ensuring namespace $NAMESPACE"
-kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-kubectl label namespace "$NAMESPACE" app.kubernetes.io/part-of=swiftdrop --overwrite >/dev/null
 
 log "Installing swiftdrop ($tag)"
 helm upgrade --install swiftdrop "$ROOT/helm/swiftdrop" \

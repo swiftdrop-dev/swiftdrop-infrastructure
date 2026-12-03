@@ -101,3 +101,10 @@ metrics-server:
 prometheusScraper:
   enabled: true
   userName: aps-collector-user
+
+# The CI deploy role (swiftdrop-ci-deploy) joins this group through its EKS access entry
+# (terraform/eks.tf). It gets the in-cluster `edit` ClusterRole in the application namespace only.
+ciRbac:
+  enabled: true
+  namespace: swiftdrop
+  group: "swiftdrop:ci-deployers"
