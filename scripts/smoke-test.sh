@@ -4,17 +4,19 @@
 #
 #   scripts/smoke-test.sh
 #   SMOKE_EMAIL=customer@demo.com SMOKE_PASSWORD=... scripts/smoke-test.sh
+#
+# Without Terraform state (CI), set APP_URL, API_URL, EKS_CLUSTER and AWS_REGION.
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
-require terraform aws kubectl curl
+require aws kubectl curl
 
 failures=0
 pass() { printf '  \033[32mPASS\033[0m %s\n' "$*"; }
 fail() { printf '  \033[31mFAIL\033[0m %s\n' "$*"; failures=$((failures + 1)); }
 check() { local name="$1"; shift; if "$@"; then pass "$name"; else fail "$name"; fi; }
 
-app="$(tf_output app_url)"
-api="$(tf_output api_url)"
+app="${APP_URL:-$(tf_output app_url)}"
+api="${API_URL:-$(tf_output api_url)}"
 use_cluster
 
 log "Cluster"

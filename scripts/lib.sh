@@ -21,10 +21,11 @@ tf_output() {
   terraform -chdir="$TF_DIR" output -raw "$1"
 }
 
+# CI has no Terraform state: it sets EKS_CLUSTER and AWS_REGION instead.
 use_cluster() {
   local region cluster
-  region="$(tf_output region)"
-  cluster="$(tf_output cluster_name)"
+  region="${AWS_REGION:-$(tf_output region)}"
+  cluster="${EKS_CLUSTER:-$(tf_output cluster_name)}"
   aws eks update-kubeconfig --region "$region" --name "$cluster" --alias "$cluster" >/dev/null
   log "kubectl context: $cluster ($region)"
 }
