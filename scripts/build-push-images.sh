@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds every backend image (and the frontend nginx image) for linux/amd64 and pushes it to ECR,
 # tagged with the backend repository's git SHA. CI does this on every push to main
-# (examples/github-actions); use this for the first deploy from a laptop.
+# (swiftdrop-backend .github/workflows/deploy.yml); use this as the fallback from a laptop.
 #
 #   scripts/build-push-images.sh /path/to/swiftdrop-backend [/path/to/swiftdrop-frontend]
 #

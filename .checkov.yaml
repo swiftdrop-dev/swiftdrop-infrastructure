@@ -1,0 +1,13 @@
+# checkov configuration. Every skipped check below is a documented, deliberate exception; anything
+# else fails the pipeline. Resource-level exceptions are inline `#checkov:skip=` comments with a reason.
+framework:
+  - terraform
+  - github_actions
+directory:
+  - bootstrap
+  - terraform
+  - .github/workflows
+download-external-modules: true
+compact: true
+quiet: true
+skip-check: []
