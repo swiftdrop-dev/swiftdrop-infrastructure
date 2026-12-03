@@ -63,12 +63,12 @@ output "cache_endpoint" {
 }
 
 output "ci_deploy_role_arn" {
-  description = "Set as AWS_DEPLOY_ROLE_ARN in the backend and frontend repositories."
+  description = "GitHub variable AWS_DEPLOY_ROLE_ARN in swiftdrop-backend and swiftdrop-frontend."
   value       = aws_iam_role.ci_deploy.arn
 }
 
 output "infra_plan_role_arn" {
-  description = "Set as AWS_PLAN_ROLE_ARN in this repository."
+  description = "GitHub variable AWS_PLAN_ROLE_ARN in swiftdrop-infrastructure."
   value       = aws_iam_role.infra_plan.arn
 }
 
@@ -110,42 +110,20 @@ output "helm_platform_values" {
 
 # Written to helm/swiftdrop/values-generated.yaml by scripts/render-values.sh.
 output "helm_swiftdrop_values" {
-  value = yamlencode({
-    global = {
-      registry = "${local.account_id}.dkr.ecr.${local.region}.amazonaws.com/${var.project}"
-      region   = local.region
-      appHost  = local.app_host
-      apiHost  = local.api_host
-      vpcCidr  = var.vpc_cidr
-      # ALB subnets: the only sources allowed to reach api-gateway from outside the namespace.
-      publicSubnetCidrs = module.vpc.public_subnets_cidr_blocks
-      ingress = {
-        certificateArn   = aws_acm_certificate_validation.api.certificate_arn
-        wafAclArn        = aws_wafv2_web_acl.alb.arn
-        loadBalancerName = var.alb_name
-        accessLogsBucket = aws_s3_bucket.logs.id
-      }
-      database = {
-        host             = module.aurora.cluster_endpoint
-        readerHost       = module.aurora.cluster_reader_endpoint
-        port             = 5432
-        masterSecretName = module.aurora.cluster_master_user_secret[0].secret_arn
-      }
-      rabbitmq = {
-        host          = local.mq_host
-        port          = 5671
-        managementUrl = aws_mq_broker.rabbitmq.instances[0].console_url
-      }
-      cache = {
-        host = aws_elasticache_replication_group.cache.primary_endpoint_address
-        port = 6379
-      }
-      podBucket = aws_s3_bucket.pod.id
-    }
-  })
+  value = local.helm_swiftdrop_values
 }
 
 output "alb_name" {
   description = "Name of the ALB the Load Balancer Controller creates for the swiftdrop Ingress"
   value       = var.alb_name
+}
+
+output "ci_infra_apply_role_arn" {
+  description = "GitHub variable AWS_APPLY_ROLE_ARN in swiftdrop-infrastructure (empty when disabled)."
+  value       = var.enable_ci_infra_apply ? aws_iam_role.infra_apply[0].arn : ""
+}
+
+output "helm_values_parameter" {
+  description = "GitHub variable HELM_VALUES_PARAMETER in swiftdrop-backend."
+  value       = aws_ssm_parameter.helm_swiftdrop_values.name
 }

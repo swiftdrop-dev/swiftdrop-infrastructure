@@ -26,6 +26,7 @@ enable_guardduty       = false
 enable_security_hub    = false
 enable_managed_grafana = false
 enable_aws_config      = true
+enable_ci_infra_apply  = true # swiftdrop-ci-infra-apply: terraform apply from the production environment
 
 # After the first `helm install swiftdrop` has created the ALB:
 # enable_alb_alarms = true

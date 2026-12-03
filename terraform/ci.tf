@@ -1,8 +1,14 @@
 # GitHub Actions authenticates with OIDC: no AWS keys are stored in GitHub.
 #
-#   swiftdrop-ci          main of swiftdrop-backend / swiftdrop-frontend: push images, helm upgrade
-#                         into the swiftdrop namespace, publish the frontend, invalidate CloudFront.
-#   swiftdrop-infra-plan  pull requests in swiftdrop-infrastructure: read-only `terraform plan`.
+#   swiftdrop-ci-plan          swiftdrop-infrastructure, pull requests and main: read-only `terraform plan`.
+#   swiftdrop-ci-deploy        swiftdrop-backend / swiftdrop-frontend on main (image push) and in their
+#                              production environment (helm upgrade into the swiftdrop namespace,
+#                              publish the frontend, invalidate CloudFront).
+#   swiftdrop-ci-infra-apply   swiftdrop-infrastructure, production environment only (manual approval):
+#                              `terraform apply`. Optional, see var.enable_ci_infra_apply.
+#
+# A job that declares `environment:` presents sub = repo:<org>/<repo>:environment:<name>, not the
+# ref, so the deploy trust lists both forms. Pull requests from forks never receive an OIDC token.
 
 locals {
   github_oidc_url = "token.actions.githubusercontent.com"
@@ -37,14 +43,17 @@ data "aws_iam_policy_document" "ci_deploy_assume" {
     condition {
       test     = "StringEquals"
       variable = "${local.github_oidc_url}:sub"
-      values   = [for repo in var.github_deploy_repos : "repo:${var.github_org}/${repo}:ref:refs/heads/${var.github_deploy_branch}"]
+      values = flatten([for repo in var.github_deploy_repos : [
+        "repo:${var.github_org}/${repo}:ref:refs/heads/${var.github_deploy_branch}",
+        "repo:${var.github_org}/${repo}:environment:production",
+      ]])
     }
   }
 }
 
 resource "aws_iam_role" "ci_deploy" {
-  name                 = "${var.project}-ci"
-  description          = "GitHub Actions deploys from ${var.github_org} (${join(", ", var.github_deploy_repos)}) on ${var.github_deploy_branch}"
+  name                 = "${var.project}-ci-deploy"
+  description          = "GitHub Actions deploys from ${var.github_org} (${join(", ", var.github_deploy_repos)}): ${var.github_deploy_branch} and the production environment"
   assume_role_policy   = data.aws_iam_policy_document.ci_deploy_assume.json
   max_session_duration = 3600
 }
@@ -96,6 +105,14 @@ data "aws_iam_policy_document" "ci_deploy" {
     resources = ["${aws_s3_bucket.frontend.arn}/*"]
   }
 
+  # Helm values rendered from Terraform outputs (hostnames and ARNs, no secrets): CI reads them
+  # instead of Terraform state.
+  statement {
+    sid       = "HelmValues"
+    actions   = ["ssm:GetParameter"]
+    resources = [aws_ssm_parameter.helm_swiftdrop_values.arn]
+  }
+
   statement {
     sid       = "InvalidateCdn"
     actions   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
@@ -110,7 +127,7 @@ resource "aws_iam_role_policy" "ci_deploy" {
 }
 
 # ---------------------------------------------------------------------------------------------------
-# Plan role (pull requests in the infrastructure repository). Applies run from an operator laptop.
+# Plan role (pull requests and main in the infrastructure repository)
 # ---------------------------------------------------------------------------------------------------
 
 data "aws_iam_policy_document" "infra_plan_assume" {
@@ -128,14 +145,17 @@ data "aws_iam_policy_document" "infra_plan_assume" {
     condition {
       test     = "StringEquals"
       variable = "${local.github_oidc_url}:sub"
-      values   = ["repo:${var.github_org}/${var.github_infra_repo}:pull_request"]
+      values = [
+        "repo:${var.github_org}/${var.github_infra_repo}:pull_request",
+        "repo:${var.github_org}/${var.github_infra_repo}:ref:refs/heads/main",
+      ]
     }
   }
 }
 
 resource "aws_iam_role" "infra_plan" {
-  name                 = "${var.project}-infra-plan"
-  description          = "terraform plan from pull requests in ${var.github_org}/${var.github_infra_repo}"
+  name                 = "${var.project}-ci-plan"
+  description          = "terraform plan from pull requests and main in ${var.github_org}/${var.github_infra_repo}"
   assume_role_policy   = data.aws_iam_policy_document.infra_plan_assume.json
   max_session_duration = 3600
 }
@@ -164,7 +184,8 @@ data "aws_iam_policy_document" "infra_plan" {
     resources = [var.state_kms_key_arn]
   }
 
-  # Refreshing secret versions during plan reads their values.
+  # Refreshing secret versions during plan reads their values. Only collaborators with write access
+  # can obtain this role (fork pull requests get no OIDC token); state holds the same values anyway.
   statement {
     sid       = "SecretsRefresh"
     actions   = ["secretsmanager:GetSecretValue"]
@@ -182,4 +203,61 @@ resource "aws_iam_role_policy" "infra_plan" {
   name   = "terraform-plan"
   role   = aws_iam_role.infra_plan.id
   policy = data.aws_iam_policy_document.infra_plan.json
+}
+
+# ---------------------------------------------------------------------------------------------------
+# Apply role (infrastructure repository, production environment only)
+# ---------------------------------------------------------------------------------------------------
+# terraform apply manages IAM, KMS and the whole stack, so this role needs administrator rights.
+# The only way to obtain it is a job in the production environment of the infrastructure repository,
+# which requires a reviewer's approval. The workflow runs it only from workflow_dispatch on main.
+
+data "aws_iam_policy_document" "infra_apply_assume" {
+  count = var.enable_ci_infra_apply ? 1 : 0
+
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [local.github_oidc_provider_arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.github_oidc_url}:aud"
+      values   = ["sts.amazonaws.com"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.github_oidc_url}:sub"
+      values   = ["repo:${var.github_org}/${var.github_infra_repo}:environment:production"]
+    }
+  }
+}
+
+resource "aws_iam_role" "infra_apply" {
+  count = var.enable_ci_infra_apply ? 1 : 0
+
+  name                 = "${var.project}-ci-infra-apply"
+  description          = "terraform apply from the production environment of ${var.github_org}/${var.github_infra_repo}"
+  assume_role_policy   = data.aws_iam_policy_document.infra_apply_assume[0].json
+  max_session_duration = 7200
+}
+
+resource "aws_iam_role_policy_attachment" "infra_apply_admin" {
+  count = var.enable_ci_infra_apply ? 1 : 0
+
+  role       = aws_iam_role.infra_apply[0].name
+  policy_arn = "arn:${local.partition}:iam::aws:policy/AdministratorAccess"
+}
+
+# ---------------------------------------------------------------------------------------------------
+# Helm values for CI
+# ---------------------------------------------------------------------------------------------------
+
+resource "aws_ssm_parameter" "helm_swiftdrop_values" {
+  name        = "/${var.project}/helm/swiftdrop-values"
+  description = "Environment values for the swiftdrop Helm chart (same as scripts/render-values.sh writes)"
+  type        = "String"
+  tier        = "Standard"
+  value       = local.helm_swiftdrop_values
 }

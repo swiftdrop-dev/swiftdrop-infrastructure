@@ -50,6 +50,8 @@ variable "api_subdomain" {
 variable "admin_cidrs" {
   description = "CIDRs allowed to reach the public EKS API endpoint, normally your own IP as a /32."
   type        = list(string)
+  # Sensitive keeps the operator's IP out of plan output, which is public in CI logs and PR comments.
+  sensitive = true
 
   validation {
     condition     = length(var.admin_cidrs) > 0 && !contains(var.admin_cidrs, "0.0.0.0/0")
@@ -174,6 +176,12 @@ variable "github_deploy_branch" {
   default = "main"
 }
 
+variable "enable_ci_infra_apply" {
+  description = "Create swiftdrop-ci-infra-apply: lets the infrastructure repository's production environment (manual approval) run terraform apply."
+  type        = bool
+  default     = true
+}
+
 variable "github_infra_repo" {
   description = "Repository whose pull requests run `terraform plan` with a read-only role."
   type        = string
@@ -208,6 +216,7 @@ variable "state_kms_key_arn" {
 variable "alarm_email" {
   description = "Receives CloudWatch alarms and the budget alert. Confirm the SNS subscription email."
   type        = string
+  sensitive   = true
 }
 
 variable "monthly_budget_usd" {
@@ -234,15 +243,15 @@ variable "enable_alb_alarms" {
 }
 
 variable "enable_guardduty" {
-  description = "GuardDuty with EKS audit and runtime protection. Set false if the account (or an SCP) manages it."
+  description = "GuardDuty with EKS audit and runtime protection. Off by default: the organisation SCP denies GuardDuty in this account."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "enable_security_hub" {
-  description = "Security Hub with the AWS Foundational Security Best Practices standard."
+  description = "Security Hub with the AWS Foundational Security Best Practices standard. Off by default: denied by the organisation SCP."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "enable_aws_config" {
