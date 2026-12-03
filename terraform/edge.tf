@@ -499,3 +499,32 @@ resource "aws_wafv2_web_acl_logging_configuration" "alb" {
     }
   }
 }
+
+# CloudFront web ACL logs. A CLOUDFRONT-scope ACL can only log to us-east-1. The organisation SCP
+# denies KMS in us-east-1, so this group uses CloudWatch Logs' default encryption at rest
+# (checkov CKV_AWS_158 is skipped for this resource only, see .checkov.yaml).
+resource "aws_cloudwatch_log_group" "waf_cloudfront" {
+  #checkov:skip=CKV_AWS_158:KMS is denied by the organisation SCP in us-east-1; default encryption applies.
+  provider = aws.us_east_1
+
+  name              = "aws-waf-logs-${local.name}-cloudfront"
+  retention_in_days = var.log_retention_days
+}
+
+resource "aws_wafv2_web_acl_logging_configuration" "cloudfront" {
+  provider = aws.us_east_1
+
+  resource_arn            = aws_wafv2_web_acl.cloudfront.arn
+  log_destination_configs = [aws_cloudwatch_log_group.waf_cloudfront.arn]
+
+  redacted_fields {
+    single_header {
+      name = "authorization"
+    }
+  }
+  redacted_fields {
+    single_header {
+      name = "x-api-key"
+    }
+  }
+}
