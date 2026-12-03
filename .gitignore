@@ -1,0 +1,31 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Real variable and backend files carry account details: only the examples are committed.
+*.tfvars
+!*.tfvars.example
+backend.hcl
+!backend.hcl.example
+
+# Helm: downloaded dependencies and values rendered from Terraform outputs
+helm/*/charts/*.tgz
+helm/*/values-generated.yaml
+helm/swiftdrop/files/rds-ca-bundle.pem
+
+# Local tooling
+.DS_Store
+*.swp
+.idea/
+.vscode/

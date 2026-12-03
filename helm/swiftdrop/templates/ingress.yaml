@@ -1,0 +1,40 @@
+{{- $g := .Values.global -}}
+# One internet-facing ALB (AWS Load Balancer Controller, IP targets) in front of api-gateway, for
+# api.<domain>. CloudFront reaches the same ALB through that hostname for app.<domain>/api/*.
+# ExternalDNS writes the api.<domain> record from the rule host.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: swiftdrop
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+  annotations:
+    alb.ingress.kubernetes.io/load-balancer-name: {{ $g.ingress.loadBalancerName | quote }}
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/ip-address-type: ipv4
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/certificate-arn: {{ required "global.ingress.certificateArn is required" $g.ingress.certificateArn | quote }}
+    alb.ingress.kubernetes.io/ssl-policy: {{ $g.ingress.sslPolicy | quote }}
+    alb.ingress.kubernetes.io/wafv2-acl-arn: {{ required "global.ingress.wafAclArn is required" $g.ingress.wafAclArn | quote }}
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "10"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/target-group-attributes: deregistration_delay.timeout_seconds=30
+    # Idle timeout above the 20 s heartbeat of the live-update streams.
+    alb.ingress.kubernetes.io/load-balancer-attributes: >-
+      idle_timeout.timeout_seconds=120,routing.http.drop_invalid_header_fields.enabled=true{{- if $g.ingress.accessLogsBucket }},access_logs.s3.enabled=true,access_logs.s3.bucket={{ $g.ingress.accessLogsBucket }},access_logs.s3.prefix=alb{{- end }}
+    external-dns.alpha.kubernetes.io/hostname: {{ required "global.apiHost is required" $g.apiHost | quote }}
+spec:
+  ingressClassName: {{ $g.ingress.className }}
+  rules:
+    - host: {{ $g.apiHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  name: http

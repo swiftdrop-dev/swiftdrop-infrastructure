@@ -1,0 +1,18 @@
+dependencies:
+- name: aws-load-balancer-controller
+  repository: https://aws.github.io/eks-charts
+  version: 3.7.0
+- name: external-secrets
+  repository: https://charts.external-secrets.io
+  version: 2.15.0
+- name: external-dns
+  repository: https://kubernetes-sigs.github.io/external-dns
+  version: 1.24.0
+- name: cluster-autoscaler
+  repository: https://kubernetes.github.io/autoscaler
+  version: 9.61.0
+- name: metrics-server
+  repository: https://kubernetes-sigs.github.io/metrics-server
+  version: 3.14.0
+digest: sha256:bc8cff017264bc629e39f1f8bd1b191a8bdb53bea9c5913b223180d8b82b3d9e
+generated: "2026-12-04T04:37:10.433278209+05:30"

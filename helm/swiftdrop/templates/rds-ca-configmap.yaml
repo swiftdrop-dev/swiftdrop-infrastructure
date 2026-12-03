@@ -1,0 +1,19 @@
+{{- $bundle := .Files.Get (printf "files/%s" .Values.global.database.caFileName) -}}
+{{- if not $bundle -}}
+{{- fail "files/rds-ca-bundle.pem is missing: run scripts/render-values.sh, which downloads the RDS CA bundle" -}}
+{{- end -}}
+# Amazon RDS certificate authorities, so JDBC connections verify the Aurora certificate (verify-full).
+# A hook as well, because the db-bootstrap Job connects before the release's own objects exist.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rds-ca-bundle
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-30"
+    helm.sh/hook-delete-policy: before-hook-creation
+data:
+  {{ .Values.global.database.caFileName }}: |
+    {{- $bundle | nindent 4 }}

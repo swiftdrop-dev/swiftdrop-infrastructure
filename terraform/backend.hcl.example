@@ -1,0 +1,7 @@
+# Copy to backend.hcl and fill in from `terraform -chdir=bootstrap output`.
+bucket         = "swiftdrop-tfstate-<account-id>"
+key            = "swiftdrop/prod/terraform.tfstate"
+region         = "ap-southeast-2"
+dynamodb_table = "swiftdrop-tf-locks"
+encrypt        = true
+kms_key_id     = "arn:aws:kms:ap-southeast-2:<account-id>:key/<key-id>"

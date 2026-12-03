@@ -1,0 +1,5 @@
+apiVersion: v2
+name: service
+description: Library chart rendering one SwiftDrop Spring Boot service (Deployment, Service, ConfigMap, ExternalSecret, HPA, PDB, ServiceAccount, NetworkPolicy)
+type: library
+version: 1.0.0

@@ -1,0 +1,13 @@
+apiVersion: v2
+name: swiftdrop
+description: SwiftDrop on EKS - api-gateway and the Spring Boot services, wired to Aurora, Amazon MQ and Secrets Manager
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.33.0-0"
+
+# The `service` library chart lives unpacked in charts/service. No repository: Helm uses it in place
+# and `helm dependency build` has nothing to fetch for it.
+dependencies:
+  - name: service
+    version: 1.0.0

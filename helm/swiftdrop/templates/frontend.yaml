@@ -1,0 +1,97 @@
+{{- if .Values.frontend.enabled }}
+{{- $tag := required "global.imageTag is required" .Values.global.imageTag }}
+# Optional: the SPA served in-cluster by the frontend image's nginx (it proxies /api/v1 to
+# api-gateway). Production traffic uses S3 + CloudFront; reach this with kubectl port-forward.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+    app.kubernetes.io/name: frontend
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+      app.kubernetes.io/part-of: swiftdrop
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: frontend
+        app.kubernetes.io/part-of: swiftdrop
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        swiftdrop.io/workload: apps
+      containers:
+        - name: nginx
+          image: {{ printf "%s/frontend:%s" .Values.global.registry $tag }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.frontend.port }}
+          securityContext:
+            {{- include "swiftdrop.containerSecurityContext" . | nindent 12 }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+    app.kubernetes.io/name: frontend
+spec:
+  selector:
+    app.kubernetes.io/name: frontend
+    app.kubernetes.io/part-of: swiftdrop
+  ports:
+    - name: http
+      port: {{ .Values.frontend.port }}
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frontend
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: frontend
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: swiftdrop
+      ports:
+        - port: {{ .Values.frontend.port }}
+          protocol: TCP
+{{- end }}

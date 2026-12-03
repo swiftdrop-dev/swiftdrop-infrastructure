@@ -1,0 +1,74 @@
+data "aws_caller_identity" "current" {}
+data "aws_partition" "current" {}
+data "aws_region" "current" {}
+
+data "aws_availability_zones" "available" {
+  state = "available"
+  filter {
+    name   = "opt-in-status"
+    values = ["opt-in-not-required"]
+  }
+}
+
+locals {
+  name       = "${var.project}-${var.environment}"
+  account_id = data.aws_caller_identity.current.account_id
+  partition  = data.aws_partition.current.partition
+  region     = data.aws_region.current.region
+
+  azs = slice(data.aws_availability_zones.available.names, 0, 3)
+
+  # 10.0.0.0/16 -> public 10.0.0-2.0/24, app 10.0.16/32/48.0/20, data 10.0.64-66.0/24
+  public_subnets = [for i in range(3) : cidrsubnet(var.vpc_cidr, 8, i)]
+  app_subnets    = [for i in range(3) : cidrsubnet(var.vpc_cidr, 4, i + 1)]
+  data_subnets   = [for i in range(3) : cidrsubnet(var.vpc_cidr, 8, 64 + i)]
+
+  app_host = "${var.app_subdomain}.${var.hosted_zone_name}"
+  api_host = "${var.api_subdomain}.${var.hosted_zone_name}"
+
+  namespace = "swiftdrop"
+
+  tags = {
+    Project     = var.project
+    Environment = var.environment
+    ManagedBy   = "terraform"
+    Repository  = "${var.github_org}/${var.github_infra_repo}"
+  }
+
+  # The application catalogue: one entry per Spring Boot service. Database names are the ones the
+  # services already use (and that the Neon dumps restore into). `mq` marks AMQP clients, each of
+  # which gets its own broker user.
+  services = {
+    "api-gateway"          = { port = 8080, database = null, mq = false }
+    "auth-service"         = { port = 8081, database = "auth_db", mq = false }
+    "parcel-service"       = { port = 8082, database = "parcel_db", mq = true }
+    "pricing-service"      = { port = 8083, database = "pricing_db", mq = false }
+    "merchant-service"     = { port = 8084, database = "merchantdb", mq = true }
+    "dispatch-service"     = { port = 8085, database = "dispatcherdb", mq = true }
+    "courier-service"      = { port = 8086, database = "courier_db", mq = false }
+    "tracking-service"     = { port = 8087, database = "tracking_db", mq = true }
+    "notification-service" = { port = 8088, database = "notification_db", mq = true }
+    "webhook-service"      = { port = 8089, database = null, mq = false }
+    "reporting-service"    = { port = 8090, database = null, mq = false }
+  }
+
+  db_services = { for name, svc in local.services : name => svc if svc.database != null }
+  mq_services = { for name, svc in local.services : name => svc if svc.mq }
+
+  # Postgres role / broker user per service, e.g. parcel_service
+  service_user = { for name, _ in local.services : name => replace(name, "-", "_") }
+
+  # Images pushed by CI. The frontend repository serves the optional in-cluster nginx (the SPA is
+  # normally served from S3 + CloudFront).
+  ecr_repositories = concat(keys(local.services), ["frontend"])
+
+  # Dead-letter queues the services declare; each gets a depth alarm.
+  dead_letter_queues = [
+    "dispatch.parcel-created.dlq",
+    "dispatch.parcel-status.dlq",
+    "merchant.webhook.dlq",
+    "notification.lifecycle.dlq",
+    "parcel.dispatch-events.dlq",
+    "tracking.lifecycle.dlq",
+  ]
+}

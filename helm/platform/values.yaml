@@ -1,0 +1,103 @@
+# Cluster-specific values (cluster name, VPC, region, zone) come from Terraform:
+#   scripts/render-values.sh  ->  helm/platform/values-generated.yaml
+#
+# Every controller runs on the tainted `system` node group. AWS credentials come from EKS Pod
+# Identity (terraform/pod-identity.tf), so no service account carries an IAM annotation.
+
+aws-load-balancer-controller:
+  replicaCount: 2
+  serviceAccount:
+    create: true
+    name: aws-load-balancer-controller
+  createIngressClassResource: true
+  ingressClass: alb
+  defaultTargetType: ip
+  # Ingresses must name their class explicitly.
+  ingressClassConfig:
+    default: false
+  nodeSelector:
+    swiftdrop.io/workload: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
+
+external-secrets:
+  installCRDs: true
+  serviceAccount:
+    create: true
+    name: external-secrets
+  # SecretStores are namespaced (helm/swiftdrop), so CI can manage them with namespace rights.
+  processClusterStore: false
+  processClusterExternalSecret: false
+  nodeSelector:
+    swiftdrop.io/workload: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
+  webhook:
+    nodeSelector:
+      swiftdrop.io/workload: system
+    tolerations:
+      - key: CriticalAddonsOnly
+        operator: Exists
+        effect: NoSchedule
+  certController:
+    nodeSelector:
+      swiftdrop.io/workload: system
+    tolerations:
+      - key: CriticalAddonsOnly
+        operator: Exists
+        effect: NoSchedule
+
+external-dns:
+  provider:
+    name: aws
+  serviceAccount:
+    create: true
+    name: external-dns
+  sources:
+    - ingress
+  # sync: records are removed with the Ingress, so `helm uninstall swiftdrop` cleans up api.<domain>.
+  policy: sync
+  registry: txt
+  extraArgs:
+    - --aws-zone-type=public
+  nodeSelector:
+    swiftdrop.io/workload: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
+
+cluster-autoscaler:
+  cloudProvider: aws
+  rbac:
+    serviceAccount:
+      create: true
+      name: cluster-autoscaler
+  extraArgs:
+    balance-similar-node-groups: true
+    skip-nodes-with-local-storage: false
+    expander: least-waste
+  nodeSelector:
+    swiftdrop.io/workload: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
+
+metrics-server:
+  replicas: 2
+  nodeSelector:
+    swiftdrop.io/workload: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
+
+# RBAC for the Amazon Managed Prometheus scraper (terraform/observability.tf).
+prometheusScraper:
+  enabled: true
+  userName: aps-collector-user

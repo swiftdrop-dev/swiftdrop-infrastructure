@@ -1,0 +1,88 @@
+# Copy to swiftdrop-backend/.github/workflows/deploy.yml.
+# On every push to main: build each service image, push it to ECR (tag = commit SHA), then roll the
+# swiftdrop Helm release to that tag. Uses the swiftdrop-ci role through GitHub OIDC (no AWS keys).
+#
+# Repository variables: AWS_REGION, CI_ROLE_ARN, ECR_REGISTRY (<account>.dkr.ecr.<region>.amazonaws.com),
+#                       EKS_CLUSTER (swiftdrop-prod), INFRA_REPO (<org>/swiftdrop-infrastructure)
+# If INFRA_REPO is private, also add an INFRA_REPO_TOKEN secret (read-only contents).
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        service:
+          - { name: api-gateway, path: api-gateway }
+          - { name: auth-service, path: services/auth-service }
+          - { name: parcel-service, path: services/parcel-service }
+          - { name: pricing-service, path: services/pricing-service }
+          - { name: merchant-service, path: services/merchant-service }
+          - { name: dispatch-service, path: services/dispatch-service }
+          - { name: courier-service, path: services/courier-service }
+          - { name: tracking-service, path: services/tracking-service }
+          - { name: notification-service, path: services/notification-service }
+          - { name: reporting-service, path: services/reporting-service }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.CI_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v3
+      - name: build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.service.path }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ vars.ECR_REGISTRY }}/swiftdrop/${{ matrix.service.name }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service.name }}
+
+  release:
+    needs: images
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.INFRA_REPO }}
+          token: ${{ secrets.INFRA_REPO_TOKEN || github.token }}
+          path: infra
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.CI_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.19.0
+      - name: kubeconfig
+        run: aws eks update-kubeconfig --name "${{ vars.EKS_CLUSTER }}" --region "${{ vars.AWS_REGION }}"
+      # Environment values were set by the operator's first scripts/deploy.sh; reuse them and change
+      # only the image tag. The RDS CA bundle is fetched because the chart embeds it.
+      - name: helm upgrade
+        run: |
+          curl -fsSL -o infra/helm/swiftdrop/files/rds-ca-bundle.pem \
+            https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
+          helm upgrade swiftdrop infra/helm/swiftdrop -n swiftdrop \
+            --reset-then-reuse-values --set global.imageTag="${{ github.sha }}" \
+            --wait --timeout 15m --atomic
+      - name: status
+        if: always()
+        run: kubectl -n swiftdrop get deploy,pods -o wide

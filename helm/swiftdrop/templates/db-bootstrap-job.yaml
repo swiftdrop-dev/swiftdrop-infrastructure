@@ -1,0 +1,104 @@
+{{- if .Values.bootstrap.database.enabled }}
+{{- $g := .Values.global -}}
+{{- $services := include "swiftdrop.enabledServices" . | fromJson -}}
+# Creates (or updates) one login role and one database per service, owned by that role, with CONNECT
+# revoked from PUBLIC so no service can open another service's database. Idempotent; runs before
+# every install and upgrade, so a rotated password in Secrets Manager is applied on the next deploy.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-bootstrap
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: db-bootstrap
+        app.kubernetes.io/part-of: swiftdrop-bootstrap
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: psql
+          image: {{ .Values.bootstrap.database.image }}
+          securityContext:
+            {{- include "swiftdrop.containerSecurityContext" . | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: swiftdrop-bootstrap
+          env:
+            - name: PGHOST
+              value: {{ $g.database.host | quote }}
+            - name: PGPORT
+              value: {{ $g.database.port | quote }}
+            - name: PGDATABASE
+              value: postgres
+            - name: PGSSLMODE
+              value: verify-full
+            - name: PGSSLROOTCERT
+              value: {{ printf "%s/%s" $g.database.caMountPath $g.database.caFileName | quote }}
+            - name: PGCONNECT_TIMEOUT
+              value: "10"
+            - name: SERVICES
+              value: {{ $out := list }}{{ range $name, $svc := $services }}{{ if $svc.database }}{{ $out = append $out (printf "%s:%s" (include "swiftdrop.envName" $name) $svc.database.name) }}{{ end }}{{ end }}{{ join " " $out | quote }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              export PGUSER="$MASTER_USER" PGPASSWORD="$MASTER_PASSWORD"
+              until pg_isready -q; do echo "waiting for Aurora"; sleep 5; done
+
+              for entry in $SERVICES; do
+                prefix="${entry%%:*}"
+                db="${entry#*:}"
+                user="$(printenv "${prefix}_DB_USER")"
+                pass="$(printenv "${prefix}_DB_PASSWORD")"
+                echo "ensuring role ${user} and database ${db}"
+                psql -X -v ON_ERROR_STOP=1 -v u="$user" -v p="$pass" -v d="$db" <<'SQL'
+              SELECT format('CREATE ROLE %I LOGIN', :'u')
+               WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = :'u') \gexec
+              SELECT format('ALTER ROLE %I WITH LOGIN PASSWORD %L', :'u', :'p') \gexec
+              -- PostgreSQL 16: the admin needs SET on the role to create a database owned by it,
+              -- and to restore dumps with pg_restore --role (scripts/migrate-neon.sh).
+              SELECT format('GRANT %I TO CURRENT_USER WITH INHERIT FALSE, SET TRUE', :'u') \gexec
+              SELECT format('CREATE DATABASE %I OWNER %I', :'d', :'u')
+               WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'d') \gexec
+              -- Database privileges are changed as the owner (the admin does not inherit its rights).
+              SELECT format('SET ROLE %I', :'u') \gexec
+              SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', :'d') \gexec
+              SELECT format('GRANT CONNECT, TEMPORARY ON DATABASE %I TO %I', :'d', :'u') \gexec
+              RESET ROLE;
+              SQL
+              done
+              echo "database bootstrap complete"
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: rds-ca
+              mountPath: {{ $g.database.caMountPath }}
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: rds-ca
+          configMap:
+            name: rds-ca-bundle
+        - name: tmp
+          emptyDir: {}
+{{- end }}

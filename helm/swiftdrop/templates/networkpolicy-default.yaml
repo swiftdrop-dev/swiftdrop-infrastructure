@@ -1,0 +1,11 @@
+# Deny all ingress in the namespace by default; each service's NetworkPolicy opens only its port to
+# the application's pods (and, for api-gateway, to the ALB). Enforced by the VPC CNI policy agent.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: ["Ingress"]

@@ -1,0 +1,100 @@
+name: infrastructure
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: infra-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TF_VERSION: 1.9.5
+  HELM_VERSION: v3.19.0
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  static:
+    name: fmt, validate, lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: terraform fmt
+        run: terraform fmt -recursive -check
+
+      - name: terraform validate
+        run: |
+          for stack in bootstrap terraform; do
+            terraform -chdir=$stack init -backend=false -input=false
+            terraform -chdir=$stack validate
+          done
+
+      - name: helm lint and render
+        run: |
+          printf -- '-----BEGIN CERTIFICATE-----\nCI\n-----END CERTIFICATE-----\n' > helm/swiftdrop/files/rds-ca-bundle.pem
+          helm dependency build helm/platform
+          helm lint helm/platform --kube-version 1.37.0 -f ci/platform-values.yaml
+          helm lint helm/swiftdrop --kube-version 1.37.0 -f ci/swiftdrop-values.yaml
+          helm template swiftdrop helm/swiftdrop -n swiftdrop --kube-version 1.37.0 -f ci/swiftdrop-values.yaml > /dev/null
+          helm template platform helm/platform -n kube-system --kube-version 1.37.0 -f ci/platform-values.yaml > /dev/null
+
+      - name: shellcheck
+        run: shellcheck -x -S warning scripts/*.sh
+
+  plan:
+    name: terraform plan
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    needs: static
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.INFRA_PLAN_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      # backend.hcl and terraform.tfvars are not in git: they come from repository variables/secrets.
+      - name: configure
+        env:
+          BACKEND_HCL: ${{ vars.TF_BACKEND_HCL }}
+          TFVARS: ${{ secrets.TF_VARS }}
+        run: |
+          printf '%s\n' "$BACKEND_HCL" > terraform/backend.hcl
+          printf '%s\n' "$TFVARS" > terraform/terraform.tfvars
+
+      - name: terraform plan
+        id: plan
+        run: |
+          terraform -chdir=terraform init -input=false -backend-config=backend.hcl
+          terraform -chdir=terraform plan -input=false -lock=false -no-color -out=tfplan
+          terraform -chdir=terraform show -no-color tfplan | tail -c 60000 > plan.txt
+
+      - name: comment plan
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const plan = fs.readFileSync('plan.txt', 'utf8');
+            const summary = (plan.match(/Plan: .*|No changes\..*/) || ['(see job log)'])[0];
+            await github.rest.issues.createComment({
+              owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number,
+              body: `### terraform plan\n**${summary}**\n<details><summary>Show plan</summary>\n\n\`\`\`\n${plan}\n\`\`\`\n</details>`,
+            });

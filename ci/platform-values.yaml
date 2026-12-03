@@ -1,0 +1,4 @@
+# Placeholder values for CI lint/render only (fake account 111122223333). Not used for deploys.
+aws-load-balancer-controller: {clusterName: swiftdrop-prod, region: ap-southeast-2, vpcId: vpc-0123456789abcdef0}
+external-dns: {domainFilters: [swiftdrop.example.com], txtOwnerId: swiftdrop-prod, env: [{name: AWS_DEFAULT_REGION, value: ap-southeast-2}]}
+cluster-autoscaler: {autoDiscovery: {clusterName: swiftdrop-prod}, awsRegion: ap-southeast-2}

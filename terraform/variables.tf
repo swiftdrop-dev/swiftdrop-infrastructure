@@ -1,0 +1,268 @@
+# ---------------------------------------------------------------------------------------------------
+# Placement and naming
+# ---------------------------------------------------------------------------------------------------
+
+variable "region" {
+  description = "Region for everything except the CloudFront certificate and web ACL (always us-east-1)."
+  type        = string
+  default     = "ap-south-1"
+}
+
+variable "project" {
+  description = "Name prefix for every resource."
+  type        = string
+  default     = "swiftdrop"
+}
+
+variable "environment" {
+  description = "Environment name, used in resource names (cluster: <project>-<environment>)."
+  type        = string
+  default     = "prod"
+}
+
+variable "vpc_cidr" {
+  description = "VPC range. Subnets are carved from it as in the architecture (public /24, app /20, data /24)."
+  type        = string
+  default     = "10.0.0.0/16"
+}
+
+# ---------------------------------------------------------------------------------------------------
+# DNS and access
+# ---------------------------------------------------------------------------------------------------
+
+variable "hosted_zone_name" {
+  description = "Existing public Route 53 zone (created by bootstrap/), e.g. swiftdrop.example.com."
+  type        = string
+}
+
+variable "app_subdomain" {
+  description = "Browser hostname: <app_subdomain>.<hosted_zone_name>, served by CloudFront."
+  type        = string
+  default     = "app"
+}
+
+variable "api_subdomain" {
+  description = "Merchant API hostname: <api_subdomain>.<hosted_zone_name>, served by the ALB."
+  type        = string
+  default     = "api"
+}
+
+variable "admin_cidrs" {
+  description = "CIDRs allowed to reach the public EKS API endpoint, normally your own IP as a /32."
+  type        = list(string)
+
+  validation {
+    condition     = length(var.admin_cidrs) > 0 && !contains(var.admin_cidrs, "0.0.0.0/0")
+    error_message = "Give at least one CIDR, and never 0.0.0.0/0: the EKS API endpoint must not be open to the internet."
+  }
+}
+
+variable "cluster_admin_arns" {
+  description = "Extra IAM principals given cluster-admin through EKS access entries. The principal running Terraform is always admin."
+  type        = list(string)
+  default     = []
+}
+
+# ---------------------------------------------------------------------------------------------------
+# EKS
+# ---------------------------------------------------------------------------------------------------
+
+variable "kubernetes_version" {
+  description = "EKS version. Use the newest version in standard support for the region."
+  type        = string
+  default     = "1.37"
+}
+
+variable "system_node_instance_type" {
+  type    = string
+  default = "m6i.large"
+}
+
+variable "system_node_scaling" {
+  description = "min, desired and max size of the system node group."
+  type        = object({ min = number, desired = number, max = number })
+  default     = { min = 2, desired = 2, max = 3 }
+}
+
+variable "apps_node_instance_type" {
+  type    = string
+  default = "m6i.xlarge"
+}
+
+variable "apps_node_scaling" {
+  description = "min, desired and max size of the apps node group."
+  type        = object({ min = number, desired = number, max = number })
+  default     = { min = 3, desired = 3, max = 6 }
+}
+
+# ---------------------------------------------------------------------------------------------------
+# Data tier
+# ---------------------------------------------------------------------------------------------------
+
+variable "aurora_engine_version" {
+  description = "Aurora PostgreSQL version. 18.x matches the Neon source (PostgreSQL 18), so dumps restore without a downgrade."
+  type        = string
+  default     = "18.6"
+}
+
+variable "aurora_instance_class" {
+  type    = string
+  default = "db.r6g.large"
+}
+
+variable "mq_engine_version" {
+  type    = string
+  default = "3.13"
+}
+
+variable "mq_instance_type" {
+  type    = string
+  default = "mq.m5.large"
+}
+
+variable "cache_engine_version" {
+  type    = string
+  default = "8.2"
+}
+
+variable "cache_node_type" {
+  type    = string
+  default = "cache.t4g.medium"
+}
+
+# ---------------------------------------------------------------------------------------------------
+# Application secrets supplied from outside (everything else is generated)
+# ---------------------------------------------------------------------------------------------------
+
+variable "google_client_id" {
+  description = "Google OAuth client ID used by auth-service. Add https://<app host> to its authorised origins."
+  type        = string
+  default     = ""
+}
+
+variable "gemini_api_key" {
+  description = "Gemini key for the api-gateway assistant. Empty disables the assistant."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "cloudinary" {
+  description = "Cloudinary account for proof-of-delivery photos until parcel-service has its S3 adapter."
+  type        = object({ cloud_name = string, api_key = string, api_secret = string })
+  default     = { cloud_name = "", api_key = "", api_secret = "" }
+  sensitive   = true
+}
+
+# ---------------------------------------------------------------------------------------------------
+# CI/CD
+# ---------------------------------------------------------------------------------------------------
+
+variable "github_org" {
+  type    = string
+  default = "swiftdrop-dev"
+}
+
+variable "github_deploy_repos" {
+  description = "Repositories whose main branch may deploy (push images, helm upgrade, publish the frontend)."
+  type        = list(string)
+  default     = ["swiftdrop-backend", "swiftdrop-frontend"]
+}
+
+variable "github_deploy_branch" {
+  type    = string
+  default = "main"
+}
+
+variable "github_infra_repo" {
+  description = "Repository whose pull requests run `terraform plan` with a read-only role."
+  type        = string
+  default     = "swiftdrop-infrastructure"
+}
+
+variable "create_github_oidc_provider" {
+  description = "Create the token.actions.githubusercontent.com provider. Set false if the account already has it."
+  type        = bool
+  default     = true
+}
+
+variable "state_bucket" {
+  description = "Terraform state bucket (bootstrap output), so the plan role can read state."
+  type        = string
+}
+
+variable "state_lock_table" {
+  description = "Terraform lock table (bootstrap output)."
+  type        = string
+}
+
+variable "state_kms_key_arn" {
+  description = "KMS key encrypting the state (bootstrap output)."
+  type        = string
+}
+
+# ---------------------------------------------------------------------------------------------------
+# Observability and detective controls
+# ---------------------------------------------------------------------------------------------------
+
+variable "alarm_email" {
+  description = "Receives CloudWatch alarms and the budget alert. Confirm the SNS subscription email."
+  type        = string
+}
+
+variable "monthly_budget_usd" {
+  description = "AWS Budget limit. Alerts at 80% actual and 100% forecast."
+  type        = number
+  default     = 150
+}
+
+variable "log_retention_days" {
+  type    = number
+  default = 7
+}
+
+variable "alb_name" {
+  description = "Name the AWS Load Balancer Controller gives the ALB (set by the Ingress)."
+  type        = string
+  default     = "swiftdrop-prod"
+}
+
+variable "enable_alb_alarms" {
+  description = "The ALB is created by the Load Balancer Controller after the first helm install. Set true and re-apply to add its alarms."
+  type        = bool
+  default     = false
+}
+
+variable "enable_guardduty" {
+  description = "GuardDuty with EKS audit and runtime protection. Set false if the account (or an SCP) manages it."
+  type        = bool
+  default     = true
+}
+
+variable "enable_security_hub" {
+  description = "Security Hub with the AWS Foundational Security Best Practices standard."
+  type        = bool
+  default     = true
+}
+
+variable "enable_aws_config" {
+  description = "AWS Config recorder and the EKS/S3/RDS managed rules. Only one recorder may exist per region."
+  type        = bool
+  default     = true
+}
+
+variable "enable_managed_grafana" {
+  description = "Amazon Managed Grafana workspace. Needs IAM Identity Center enabled in the account."
+  type        = bool
+  default     = false
+}
+
+# ---------------------------------------------------------------------------------------------------
+# Teardown behaviour (the stack is built for a short-lived demo)
+# ---------------------------------------------------------------------------------------------------
+
+variable "force_destroy" {
+  description = "Let `terraform destroy` delete non-empty S3 buckets and ECR repositories, and skip secret recovery windows."
+  type        = bool
+  default     = true
+}

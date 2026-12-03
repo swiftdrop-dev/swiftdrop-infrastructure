@@ -1,0 +1,7 @@
+{{- /* One set of objects per enabled service, rendered by the `service` library chart. */ -}}
+{{- range $name, $values := .Values.services }}
+{{- $svc := mergeOverwrite (deepCopy $.Values.serviceDefaults) $values }}
+{{- if $svc.enabled }}
+{{ include "service.render" (dict "root" $ "name" $name "svc" $svc) }}
+{{- end }}
+{{- end }}

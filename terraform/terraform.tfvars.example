@@ -1,0 +1,31 @@
+# Copy to terraform.tfvars (git-ignored) and edit.
+
+# The architecture targets ap-south-1 (Mumbai). The current SwiftDrop AWS account is restricted by an
+# organization SCP to ap-southeast-2 (Sydney): EKS, RDS, MQ, ElastiCache and EC2 are denied elsewhere.
+region = "ap-southeast-2"
+
+hosted_zone_name = "swiftdrop.example.com" # zone created by bootstrap/
+admin_cidrs      = ["203.0.113.10/32"]     # your public IP, for kubectl
+alarm_email      = "ops@example.com"
+
+# From `terraform -chdir=../bootstrap output`
+state_bucket      = "swiftdrop-tfstate-<account-id>"
+state_lock_table  = "swiftdrop-tf-locks"
+state_kms_key_arn = "arn:aws:kms:ap-southeast-2:<account-id>:key/<key-id>"
+
+# Google OAuth client ID (public value). Add https://app.<domain> as an authorised JavaScript origin.
+google_client_id = ""
+
+# Sensitive values: prefer environment variables over this file, e.g.
+#   export TF_VAR_gemini_api_key=...
+#   export TF_VAR_cloudinary='{"cloud_name":"...","api_key":"...","api_secret":"..."}'
+
+# Account-wide services. The SCP on the current account denies GuardDuty, Security Hub and Managed
+# Grafana in ap-southeast-2, so they are off here. Turn them on in an account that allows them.
+enable_guardduty       = false
+enable_security_hub    = false
+enable_managed_grafana = false
+enable_aws_config      = true
+
+# After the first `helm install swiftdrop` has created the ALB:
+# enable_alb_alarms = true

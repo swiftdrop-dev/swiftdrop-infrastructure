@@ -1,0 +1,26 @@
+apiVersion: v2
+name: platform
+description: Cluster controllers SwiftDrop relies on (ALB Ingress, External Secrets, ExternalDNS, autoscaling, metrics)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+kubeVersion: ">=1.33.0-0"
+
+# Installed into kube-system: the Pod Identity associations in terraform/pod-identity.tf name these
+# service accounts in that namespace.
+dependencies:
+  - name: aws-load-balancer-controller
+    version: 3.7.0
+    repository: https://aws.github.io/eks-charts
+  - name: external-secrets
+    version: 2.15.0
+    repository: https://charts.external-secrets.io
+  - name: external-dns
+    version: 1.24.0
+    repository: https://kubernetes-sigs.github.io/external-dns
+  - name: cluster-autoscaler
+    version: 9.61.0
+    repository: https://kubernetes.github.io/autoscaler
+  - name: metrics-server
+    version: 3.14.0
+    repository: https://kubernetes-sigs.github.io/metrics-server
