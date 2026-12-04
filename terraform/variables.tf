@@ -374,3 +374,9 @@ variable "parcel_otp_hmac_secret" {
   default     = null
   sensitive   = true
 }
+
+variable "ci_runner_connection_ready" {
+  description = "Set to true after completing the CodeConnections GitHub handshake in the console; creates the CodeBuild runner webhook."
+  type        = bool
+  default     = false
+}

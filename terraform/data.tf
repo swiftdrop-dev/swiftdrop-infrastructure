@@ -26,8 +26,9 @@ resource "aws_rds_cluster_parameter_group" "aurora" {
     value = "1"
   }
   parameter {
-    name  = "log_connections"
-    value = "1"
+    name = "log_connections"
+    # PostgreSQL 18 takes the connection stages to log; these three are what "on" meant before.
+    value = "receipt,authentication,authorization"
   }
   parameter {
     name  = "log_min_duration_statement"

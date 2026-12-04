@@ -218,8 +218,10 @@ resource "aws_codebuild_project" "ci_runner" {
 
 # Only queued GitHub Actions jobs of the deploy workflow start a build. The workflow name is chosen
 # by whoever writes the workflow, so this filter prevents accidental use, not abuse (see above).
+# Created once the GitHub connection is AVAILABLE (ci_runner_connection_ready): CodeBuild refuses a
+# webhook on a PENDING connection.
 resource "aws_codebuild_webhook" "ci_runner" {
-  count = var.enable_ci_runner ? 1 : 0
+  count = var.enable_ci_runner && var.ci_runner_connection_ready ? 1 : 0
 
   project_name = aws_codebuild_project.ci_runner[0].name
   build_type   = "BUILD"

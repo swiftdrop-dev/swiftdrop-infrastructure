@@ -289,7 +289,7 @@ resource "aws_wafv2_web_acl" "cloudfront" {
   provider = aws.us_east_1
 
   name        = "${local.name}-cloudfront"
-  description = "SwiftDrop app (CloudFront)"
+  description = "SwiftDrop app on CloudFront"
   scope       = "CLOUDFRONT"
 
   default_action {
@@ -387,7 +387,7 @@ resource "aws_wafv2_web_acl" "cloudfront" {
 
 resource "aws_wafv2_web_acl" "alb" {
   name        = "${local.name}-alb"
-  description = "SwiftDrop API ALB (CloudFront /api traffic, and api.<domain> with a custom domain)"
+  description = "SwiftDrop API ALB, CloudFront /api traffic and the custom API domain"
   scope       = "REGIONAL"
 
   default_action {
