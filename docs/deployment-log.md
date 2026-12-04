@@ -51,6 +51,8 @@ Notes:
   the same identity with automatic refresh. Nothing is stored or printed.
 - Bootstrap state is local (`bootstrap/terraform.tfstate`, mode 600, git-ignored). Keep it until
   teardown; it is needed to destroy the bootstrap stack.
-| 7 | terraform | `terraform apply main.tfplan` (started 2026-12-04 ~00:40Z) | in progress; ACM validation waits for the FreeDNS NS delegation | `terraform destroy` (see the teardown section) |
+| 7 | terraform | `terraform apply main.tfplan` (00:40Z) | 277 of 310 created (VPC, EKS control plane, MQ, Valkey, buckets, IAM, KMS, secrets, ECR). Failed: apps node group (Free plan refuses non-Free-Tier EC2 types), Aurora parameter group (PG18 `log_connections`), Config rule id, WAF description, CodeBuild webhook (connection PENDING). Interrupted at 01:22Z while ACM validation waited on DNS | `terraform destroy` |
+| 10 | operator | decision: no custom domain; use the CloudFront URL | `use_custom_domain = false` | set it back to true |
+| 11 | terraform | `terraform apply main2.tfplan`: 30 add, 3 change, 20 destroy (domain resources removed, node group m7i-flex.large On-Demand, Aurora created, carried-over webhook/OTP keys) | in progress | `terraform destroy` |
 | 8 | swiftdrop-backend | branch `feat/s3-delivery-photos`: S3 delivery photo storage; PR #32 → `ci/aws-pipelines`; fast-forwarded `ci/aws-pipelines` | pushed | `git revert 9b54b95` |
 | 9 | swiftdrop-infrastructure | commits: parcel-service gets `DELIVERY_PHOTO_BUCKET`, Cloudinary secret removed from the chart; `replicas: 0` fix and `values-bootstrap.yaml`; `scripts/github-setup.sh` | pushed to PR #1 | `git revert` |
