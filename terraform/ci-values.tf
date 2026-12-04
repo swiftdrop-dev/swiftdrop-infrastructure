@@ -36,6 +36,8 @@ locals {
         port = 6379
       }
       podBucket = aws_s3_bucket.pod.id
+      # Matches the node group label in eks.tf.
+      nodeWorkload = var.dedicated_system_nodes ? "apps" : "system"
     }
   }, local.helm_swiftdrop_sizing, local.helm_swiftdrop_frontend))
 

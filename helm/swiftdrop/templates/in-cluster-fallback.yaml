@@ -87,7 +87,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       nodeSelector:
-        swiftdrop.io/workload: apps
+        swiftdrop.io/workload: {{ .Values.global.nodeWorkload | default "apps" }}
       containers:
         - name: {{ $kind }}
           image: {{ $cfg.image }}

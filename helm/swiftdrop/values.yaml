@@ -61,6 +61,10 @@ global:
 
   podBucket: ""
 
+  # Node label value (swiftdrop.io/workload) the application pods select: "apps" with a dedicated
+  # system node group, "system" when one shared node group runs everything.
+  nodeWorkload: apps
+
   observability:
     # CloudWatch Application Signals Java auto-instrumentation (traces to X-Ray, JVM/HTTP metrics).
     applicationSignals: true

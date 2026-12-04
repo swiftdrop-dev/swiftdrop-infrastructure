@@ -5,11 +5,12 @@
 # Run after `scripts/deploy.sh` (its db-bootstrap Job creates the Aurora roles and databases) and
 # with the services scaled to zero, on a frozen source (stop writing to the local stack first).
 #
-#   export NEON_URL_TEMPLATE='postgresql://<user>:<password>@<endpoint>.neon.tech/{db}?sslmode=require'
+#   export NEON_URL_TEMPLATE='postgresql://<user>:<password>@<endpoint>.neon.tech/{db}?sslmode=verify-full&sslrootcert=system'
 #   scripts/migrate-neon.sh            # all databases
 #   scripts/migrate-neon.sh parcel_db  # one database
 #
-# Use Neon's direct endpoint, not the -pooler one: pg_dump needs a session connection.
+# Use Neon's direct endpoint, not the -pooler one: pg_dump needs a session connection. Keep
+# sslrootcert=system: the pod sets PGSSLROOTCERT to the RDS CA bundle, which cannot verify Neon.
 # Each target database must be empty; the script refuses to restore over existing tables.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"

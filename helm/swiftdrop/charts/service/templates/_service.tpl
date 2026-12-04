@@ -157,7 +157,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       nodeSelector:
-        swiftdrop.io/workload: apps
+        swiftdrop.io/workload: {{ $g.nodeWorkload | default "apps" }}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: topology.kubernetes.io/zone

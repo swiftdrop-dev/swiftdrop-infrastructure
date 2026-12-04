@@ -30,7 +30,7 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       nodeSelector:
-        swiftdrop.io/workload: apps
+        swiftdrop.io/workload: {{ .Values.global.nodeWorkload | default "apps" }}
       containers:
         - name: nginx
           image: {{ printf "%s/frontend:%s" .Values.global.registry $tag }}
