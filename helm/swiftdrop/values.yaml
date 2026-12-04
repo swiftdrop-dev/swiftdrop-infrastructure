@@ -111,11 +111,11 @@ services:
     rabbitmq: true
     autoscaling:
       enabled: true
+    # Proof-of-delivery photos go to the private POD bucket (Pod Identity grants pod/* and receipts/*).
+    env:
+      DELIVERY_PHOTO_BUCKET: "{{ .Values.global.podBucket }}"
     secrets:
       - { env: PARCEL_OTP_HMAC_SECRET, secret: parcel-otp }
-      - { env: CLOUDINARY_CLOUD_NAME, secret: cloudinary }
-      - { env: CLOUDINARY_API_KEY, secret: cloudinary }
-      - { env: CLOUDINARY_API_SECRET, secret: cloudinary }
 
   pricing-service:
     port: 8083
