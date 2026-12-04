@@ -107,6 +107,18 @@ variable "aurora_engine_version" {
   default     = "18.6"
 }
 
+variable "high_availability" {
+  description = "true: the multi-AZ design (3 NAT gateways, Aurora writer + reader, 3-node MQ cluster, Valkey replica). false: lean demo profile with one of each."
+  type        = bool
+  default     = true
+}
+
+variable "enable_interface_endpoints" {
+  description = "Interface VPC endpoints for ECR, STS, Secrets Manager, KMS and Logs (3 ENIs each). The S3 gateway endpoint is always created."
+  type        = bool
+  default     = true
+}
+
 variable "aurora_instance_class" {
   type    = string
   default = "db.r6g.large"
@@ -180,6 +192,18 @@ variable "enable_ci_infra_apply" {
   description = "Create swiftdrop-ci-infra-apply: lets the infrastructure repository's production environment (manual approval) run terraform apply."
   type        = bool
   default     = true
+}
+
+variable "enable_ci_runner" {
+  description = "CodeBuild-hosted GitHub Actions runner in the VPC, so the backend deploy job can reach the private EKS endpoint (codebuild.tf)."
+  type        = bool
+  default     = true
+}
+
+variable "github_runner_repo" {
+  description = "Repository whose deploy workflow runs on the CodeBuild runner."
+  type        = string
+  default     = "swiftdrop-backend"
 }
 
 variable "github_infra_repo" {

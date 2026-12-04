@@ -30,3 +30,19 @@ enable_ci_infra_apply  = true # swiftdrop-ci-infra-apply: terraform apply from t
 
 # After the first `helm install swiftdrop` has created the ALB:
 # enable_alb_alarms = true
+
+# CodeBuild-hosted GitHub Actions runner for the backend deploy job (reaches the private EKS endpoint).
+enable_ci_runner = true
+
+# Lean demo profile (~$1.2/h in ap-southeast-2): one NAT gateway, Aurora writer only, single-instance
+# Amazon MQ, one Valkey node, no interface endpoints, 2 app nodes + 1 system node (10 vCPU).
+# Delete this block for the full multi-AZ design.
+high_availability          = false
+enable_interface_endpoints = false
+system_node_instance_type  = "t3.large"
+system_node_scaling        = { min = 1, desired = 1, max = 2 }
+apps_node_instance_type    = "m6i.xlarge"
+apps_node_scaling          = { min = 2, desired = 2, max = 3 }
+aurora_instance_class      = "db.t4g.medium"
+mq_instance_type           = "mq.m7g.medium"
+cache_node_type            = "cache.t4g.small"

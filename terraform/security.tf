@@ -2,11 +2,13 @@
 # because they are account-wide and may already be managed by an organization).
 
 resource "aws_cloudtrail" "main" {
-  name                          = local.name
-  s3_bucket_name                = aws_s3_bucket.logs.id
-  s3_key_prefix                 = "cloudtrail"
-  kms_key_id                    = aws_kms_key.main.arn
-  is_multi_region_trail         = true
+  name           = local.name
+  s3_bucket_name = aws_s3_bucket.logs.id
+  s3_key_prefix  = "cloudtrail"
+  kms_key_id     = aws_kms_key.main.arn
+  # Single-Region: the Free account plan rejects multi-Region features, and the SCP denies every other
+  # Region anyway. Global service events (IAM, STS, CloudFront) are still recorded here.
+  is_multi_region_trail         = false
   include_global_service_events = true
   enable_log_file_validation    = true
 

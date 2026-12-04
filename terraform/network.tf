@@ -23,10 +23,11 @@ module "vpc" {
   create_database_internet_gateway_route = false
   create_database_nat_gateway_route      = false
 
-  # One NAT gateway per AZ: losing an AZ never cuts the other two off from the internet.
+  # High availability: one NAT gateway per AZ, so losing an AZ never cuts the other two off from the
+  # internet. Lean: one shared NAT gateway (an AZ outage then also stops egress from the others).
   enable_nat_gateway     = true
-  single_nat_gateway     = false
-  one_nat_gateway_per_az = true
+  single_nat_gateway     = !var.high_availability
+  one_nat_gateway_per_az = var.high_availability
 
   enable_dns_hostnames = true
   enable_dns_support   = true
@@ -123,6 +124,10 @@ resource "aws_vpc_security_group_ingress_rule" "vpc_endpoints_https" {
   cidr_ipv4         = var.vpc_cidr
 }
 
+locals {
+  interface_endpoint_services = var.enable_interface_endpoints ? ["ecr.api", "ecr.dkr", "sts", "secretsmanager", "kms", "logs"] : []
+}
+
 module "vpc_endpoints" {
   source  = "terraform-aws-modules/vpc/aws//modules/vpc-endpoints"
   version = "6.9.0"
@@ -138,8 +143,10 @@ module "vpc_endpoints" {
         tags            = { Name = "${local.name}-s3" }
       }
     },
+    # Interface endpoints keep AWS API traffic off the NAT gateway. Each costs an ENI per AZ, which in
+    # the lean profile is more than the NAT data processing it saves, so they are optional.
     {
-      for service in ["ecr.api", "ecr.dkr", "sts", "secretsmanager", "kms", "logs"] :
+      for service in local.interface_endpoint_services :
       replace(service, ".", "_") => {
         service             = service
         private_dns_enabled = true

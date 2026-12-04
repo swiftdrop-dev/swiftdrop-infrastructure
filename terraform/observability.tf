@@ -237,6 +237,9 @@ resource "aws_cloudwatch_metric_alarm" "aurora_freeable_memory" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "aurora_replica_lag" {
+  # Only meaningful with a reader (high_availability).
+  count = var.high_availability ? 1 : 0
+
   alarm_name          = "${local.name}-aurora-replica-lag"
   alarm_description   = "Aurora reader is more than 1 second behind the writer."
   namespace           = "AWS/RDS"

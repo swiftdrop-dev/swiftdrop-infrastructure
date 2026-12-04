@@ -43,12 +43,10 @@ module "aurora" {
   engine         = "aurora-postgresql"
   engine_version = var.aurora_engine_version
 
-  # Writer plus one reader in another AZ; Aurora fails over automatically.
+  # High availability: writer plus one reader in another AZ; Aurora fails over automatically.
+  # Lean: writer only (a failure means Aurora recreates the instance, several minutes of downtime).
   instance_class = var.aurora_instance_class
-  instances = {
-    one = {}
-    two = {}
-  }
+  instances      = var.high_availability ? { one = {}, two = {} } : { one = {} }
 
   vpc_id                 = module.vpc.vpc_id
   db_subnet_group_name   = aws_db_subnet_group.aurora.name
@@ -101,10 +99,11 @@ resource "aws_mq_broker" "rabbitmq" {
   engine_type        = "RabbitMQ"
   engine_version     = var.mq_engine_version
   host_instance_type = var.mq_instance_type
-  deployment_mode    = "CLUSTER_MULTI_AZ"
+  # High availability: a three-node cluster across AZs. Lean: a single broker in one data subnet.
+  deployment_mode = var.high_availability ? "CLUSTER_MULTI_AZ" : "SINGLE_INSTANCE"
 
   publicly_accessible        = false
-  subnet_ids                 = module.vpc.database_subnets
+  subnet_ids                 = var.high_availability ? module.vpc.database_subnets : [module.vpc.database_subnets[0]]
   security_groups            = [aws_security_group.mq.id]
   auto_minor_version_upgrade = true
   apply_immediately          = true
@@ -150,9 +149,10 @@ resource "aws_elasticache_replication_group" "cache" {
   parameter_group_name = "default.valkey${split(".", var.cache_engine_version)[0]}"
   port                 = 6379
 
-  num_cache_clusters         = 2
-  automatic_failover_enabled = true
-  multi_az_enabled           = true
+  # High availability: primary plus a replica in another AZ. Lean: primary only.
+  num_cache_clusters         = var.high_availability ? 2 : 1
+  automatic_failover_enabled = var.high_availability
+  multi_az_enabled           = var.high_availability
 
   subnet_group_name  = aws_elasticache_subnet_group.cache.name
   security_group_ids = [aws_security_group.cache.id]
