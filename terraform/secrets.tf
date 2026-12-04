@@ -107,11 +107,11 @@ locals {
     }
     "parcel-otp" = {
       description = "HMAC key for delivery OTP codes"
-      value       = jsonencode({ PARCEL_OTP_HMAC_SECRET = random_password.parcel_otp_hmac.result })
+      value       = jsonencode({ PARCEL_OTP_HMAC_SECRET = coalesce(var.parcel_otp_hmac_secret, random_password.parcel_otp_hmac.result) })
     }
     "merchant-webhook-key" = {
       description = "AES-256 key encrypting merchant webhook secrets"
-      value       = jsonencode({ MERCHANT_WEBHOOK_ENCRYPTION_KEY = random_bytes.merchant_webhook_key.base64 })
+      value       = jsonencode({ MERCHANT_WEBHOOK_ENCRYPTION_KEY = coalesce(var.merchant_webhook_encryption_key, random_bytes.merchant_webhook_key.base64) })
     }
     "google-oauth" = {
       description = "Google OAuth client"

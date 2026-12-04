@@ -334,3 +334,20 @@ variable "force_destroy" {
   type        = bool
   default     = true
 }
+
+# Keys that existing data depends on. Set them to the values the Neon-era services used, so migrated
+# rows stay readable: merchant webhook endpoint secrets are AES-GCM encrypted with the webhook key,
+# and pending delivery OTPs are HMACs under the OTP key. Unset (null) on a fresh install: random.
+variable "merchant_webhook_encryption_key" {
+  description = "Existing MERCHANT_WEBHOOK_ENCRYPTION_KEY (base64 AES-256) to keep migrated webhook secrets decryptable; null generates one"
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "parcel_otp_hmac_secret" {
+  description = "Existing PARCEL_OTP_HMAC_SECRET to keep pending delivery OTPs valid after migration; null generates one"
+  type        = string
+  default     = null
+  sensitive   = true
+}

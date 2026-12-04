@@ -53,3 +53,7 @@ cache_node_type             = "cache.t4g.micro"
 
 # The Free plan ends when the $100 credit is used up. The budget tracks usage before credits.
 monthly_budget_usd = 100
+
+# Data migrated from Neon: reuse the keys it was written with (see variables.tf). Keep them out of git.
+# merchant_webhook_encryption_key = "<base64 AES-256 key from the old environment>"
+# parcel_otp_hmac_secret          = "<OTP HMAC secret from the old environment>"
