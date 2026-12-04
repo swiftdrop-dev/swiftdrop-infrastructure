@@ -127,3 +127,13 @@ output "helm_values_parameter" {
   description = "GitHub variable HELM_VALUES_PARAMETER in swiftdrop-backend."
   value       = aws_ssm_parameter.helm_swiftdrop_values.name
 }
+
+output "ci_runner_project" {
+  description = "GitHub variable CI_RUNNER_PROJECT in swiftdrop-backend (runs-on: codebuild-<project>-<run_id>-<attempt>)."
+  value       = var.enable_ci_runner ? aws_codebuild_project.ci_runner[0].name : ""
+}
+
+output "ci_runner_connection_arn" {
+  description = "CodeConnections connection to complete once in the console (status starts PENDING)."
+  value       = var.enable_ci_runner ? aws_codeconnections_connection.github[0].arn : ""
+}
