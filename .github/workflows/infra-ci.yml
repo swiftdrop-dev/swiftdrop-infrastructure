@@ -95,6 +95,7 @@ jobs:
       - name: helm lint and render
         run: |
           printf -- '-----BEGIN CERTIFICATE-----\nCI\n-----END CERTIFICATE-----\n' > helm/swiftdrop/files/rds-ca-bundle.pem
+          scripts/helm-repos.sh
           helm dependency build helm/platform
           helm lint helm/platform --kube-version "$KUBE_VERSION" -f ci/platform-values.yaml
           helm lint helm/swiftdrop --kube-version "$KUBE_VERSION" -f ci/swiftdrop-values.yaml

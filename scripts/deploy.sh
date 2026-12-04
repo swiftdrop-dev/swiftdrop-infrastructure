@@ -19,6 +19,7 @@ kubectl label namespace "$NAMESPACE" app.kubernetes.io/part-of=swiftdrop --overw
 
 if [[ -z "${SKIP_PLATFORM:-}" ]]; then
   log "Installing the platform chart into kube-system"
+  "$ROOT/scripts/helm-repos.sh"
   helm dependency build "$ROOT/helm/platform" >/dev/null
   helm upgrade --install platform "$ROOT/helm/platform" \
     --namespace kube-system \
