@@ -37,3 +37,13 @@ backend deploy job, vCPU quota request to 32.
 | 2 | swiftdrop-infrastructure | commits on `feature/aws-infrastructure`: lean profile, single-Region CloudTrail, CodeBuild runner; `git push` | PR #1 updated | `git revert` |
 | 3 | swiftdrop-backend | commit on `ci/aws-pipelines`: deploy job on the CodeBuild runner; `git push` | PR #31 updated | `git revert` |
 | 4 | bootstrap | `terraform plan` (preview, hosted zone off) | 10 to add, 0 change, 0 destroy; nothing applied | n/a |
+| 5 | bootstrap | `terraform apply bootstrap.tfplan` (hosted_zone_name = swiftdrop.mooo.com) | 11 added: state bucket `swiftdrop-tfstate-929529202246` (versioning Enabled, SSE-KMS, Block Public Access 4/4), KMS key + alias, lock table `swiftdrop-tf-locks` (PITR on), Route 53 zone `Z08709267SO7EG4IQPEO` | `terraform -chdir=bootstrap destroy` after the main stack is destroyed and the state bucket is emptied |
+| 6 | terraform | `terraform init -backend-config=backend.hcl`; `terraform plan -out main.tfplan` | 310 to add, 0 change, 0 destroy (free-plan profile); not applied | n/a |
+
+Notes:
+- The default profile uses `aws login` sessions (15-minute credentials), which Terraform 1.9.5's S3
+  backend cannot read. Terraform runs with `AWS_CONFIG_FILE` pointing at a config whose `default`
+  profile is `credential_process = aws configure export-credentials --profile default`, so it uses
+  the same identity with automatic refresh. Nothing is stored or printed.
+- Bootstrap state is local (`bootstrap/terraform.tfstate`, mode 600, git-ignored). Keep it until
+  teardown; it is needed to destroy the bootstrap stack.

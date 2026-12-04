@@ -114,7 +114,8 @@ module "cloudwatch_observability_pod_identity" {
   source  = "terraform-aws-modules/eks-pod-identity/aws"
   version = "2.12.0"
 
-  name = "${local.name}-cloudwatch-observability"
+  # IAM name_prefix is limited to 38 characters ("swiftdrop-prod-cloudwatch-observability-" is 40).
+  name = "${local.name}-cw-observability"
   additional_policy_arns = {
     agent = "arn:${local.partition}:iam::aws:policy/CloudWatchAgentServerPolicy"
     xray  = "arn:${local.partition}:iam::aws:policy/AWSXrayWriteOnlyAccess"
