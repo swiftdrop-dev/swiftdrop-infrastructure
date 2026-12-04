@@ -67,7 +67,7 @@ global:
 
 # Settings every service receives (ConfigMap swiftdrop-shared). Values are templated.
 shared:
-  CORS_ALLOWED_ORIGINS: "{{ .Values.global.appScheme | default "https" }}://{{ .Values.global.appHost }}"
+  CORS_ALLOWED_ORIGINS: '{{ .Values.global.appScheme | default "https" }}://{{ .Values.global.appHost }}'
   CORS_ALLOW_LOCALHOST: "false"
   GOOGLE_VERIFY_ONLINE: "true"
   PARCEL_OTP_LOCAL_DELIVERY_ENABLED: "false"
