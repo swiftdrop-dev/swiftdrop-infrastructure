@@ -123,6 +123,9 @@ services:
     # Proof-of-delivery photos go to the private POD bucket (Pod Identity grants pod/* and receipts/*).
     env:
       DELIVERY_PHOTO_BUCKET: "{{ .Values.global.podBucket }}"
+      # Customer booking API: quotes from pricing-service (in-cluster), CORS for the app origin.
+      PRICING_BASE_URL: "http://pricing-service:8083"
+      FRONTEND_ORIGIN: '{{ .Values.global.appScheme | default "https" }}://{{ .Values.global.appHost }}'
     secrets:
       - { env: PARCEL_OTP_HMAC_SECRET, secret: parcel-otp }
 
