@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: swiftdrop-shared
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+data:
+  {{- range $k, $v := .Values.shared }}
+  {{ $k }}: {{ tpl (toString $v) $ | quote }}
+  {{- end }}
+  # East-west URLs, in both spellings the services read.
+  {{- range $name, $svc := (include "swiftdrop.enabledServices" . | fromJson) }}
+  {{- if ne $name "api-gateway" }}
+  {{- $short := $name | trimSuffix "-service" | upper | replace "-" "_" }}
+  {{ $short }}_SERVICE_URL: {{ printf "http://%s:%v" $name $svc.port | quote }}
+  SERVICES_{{ $short }}_URL: {{ printf "http://%s:%v" $name $svc.port | quote }}
+  {{- end }}
+  {{- end }}

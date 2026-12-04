@@ -1,0 +1,8 @@
+# Copy to terraform.tfvars and edit.
+#
+# The architecture targets ap-south-1 (Mumbai). The current SwiftDrop AWS account is restricted by an
+# organization SCP to ap-southeast-2 (Sydney), so that is used here. Keep it identical to the main stack.
+region           = "ap-southeast-2"
+project          = "swiftdrop"
+hosted_zone_name = "swiftdrop.example.com"
+# create_hosted_zone = false   # if the zone already exists in Route 53

@@ -1,0 +1,62 @@
+# Copy to terraform.tfvars (git-ignored) and edit.
+
+# The architecture targets ap-south-1 (Mumbai). The current SwiftDrop AWS account is restricted by an
+# organization SCP to ap-southeast-2 (Sydney): EKS, RDS, MQ, ElastiCache and EC2 are denied elsewhere.
+region = "ap-southeast-2"
+
+hosted_zone_name = "swiftdrop.example.com" # zone created by bootstrap/
+admin_cidrs      = ["203.0.113.10/32"]     # your public IP, for kubectl
+alarm_email      = "ops@example.com"
+
+# From `terraform -chdir=../bootstrap output`
+state_bucket      = "swiftdrop-tfstate-<account-id>"
+state_lock_table  = "swiftdrop-tf-locks"
+state_kms_key_arn = "arn:aws:kms:ap-southeast-2:<account-id>:key/<key-id>"
+
+# Google OAuth client ID (public value). Add https://app.<domain> as an authorised JavaScript origin.
+google_client_id = ""
+
+# Sensitive values: prefer environment variables over this file, e.g.
+#   export TF_VAR_gemini_api_key=...
+#   export TF_VAR_cloudinary='{"cloud_name":"...","api_key":"...","api_secret":"..."}'
+
+# Account-wide services. The SCP on the current account denies GuardDuty, Security Hub and Managed
+# Grafana in ap-southeast-2, so they are off here. Turn them on in an account that allows them.
+enable_guardduty       = false
+enable_security_hub    = false
+enable_managed_grafana = false
+enable_aws_config      = true
+enable_ci_infra_apply  = true # swiftdrop-ci-infra-apply: terraform apply from the production environment
+
+# After the first `helm install swiftdrop` has created the ALB:
+# enable_alb_alarms = true
+
+# CodeBuild-hosted GitHub Actions runner for the backend deploy job (reaches the private EKS endpoint).
+enable_ci_runner = true
+
+# Free-plan profile (~$0.70/h in ap-southeast-2 with Spot nodes): one NAT gateway, Aurora writer only,
+# single-instance Amazon MQ, one small Valkey node, no interface endpoints, no Managed Prometheus,
+# AWS Config limited to the rule targets, and one node group of two 2-vCPU/8-GiB nodes running
+# 12 pods (api-gateway and parcel-service keep 2 replicas). 4-6 vCPU: fits the default 8-vCPU quotas.
+# The Free plan only launches Free Tier eligible EC2 types (aws ec2 describe-instance-types --filters
+# Name=free-tier-eligible,Values=true); m7i-flex.large is the largest. Its Spot launches were refused,
+# so the nodes are On-Demand.
+# Delete this block for the full multi-AZ design.
+high_availability           = false
+enable_interface_endpoints  = false
+enable_managed_prometheus   = false
+config_record_all_resources = false
+dedicated_system_nodes      = false
+node_capacity_type          = "ON_DEMAND"
+apps_node_instance_types    = ["m7i-flex.large"]
+apps_node_scaling           = { min = 2, desired = 2, max = 3 }
+aurora_instance_class       = "db.t4g.medium"
+mq_instance_type            = "mq.m7g.medium"
+cache_node_type             = "cache.t4g.micro"
+
+# The Free plan ends when the $100 credit is used up. The budget tracks usage before credits.
+monthly_budget_usd = 100
+
+# Data migrated from Neon: reuse the keys it was written with (see variables.tf). Keep them out of git.
+# merchant_webhook_encryption_key = "<base64 AES-256 key from the old environment>"
+# parcel_otp_hmac_secret          = "<OTP HMAC secret from the old environment>"

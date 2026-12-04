@@ -1,0 +1,23 @@
+# Placeholder values for CI lint/render only (fake account 111122223333). Not used for deploys.
+global:
+  registry: 111122223333.dkr.ecr.ap-southeast-2.amazonaws.com/swiftdrop
+  imageTag: 0123abcd
+  region: ap-southeast-2
+  appHost: app.swiftdrop.example.com
+  apiHost: api.swiftdrop.example.com
+  vpcCidr: 10.0.0.0/16
+  publicSubnetCidrs: [10.0.0.0/24, 10.0.1.0/24, 10.0.2.0/24]
+  ingress:
+    certificateArn: arn:aws:acm:ap-southeast-2:111122223333:certificate/abc
+    wafAclArn: arn:aws:wafv2:ap-southeast-2:111122223333:regional/webacl/swiftdrop-prod-alb/abc
+    loadBalancerName: swiftdrop-prod
+    accessLogsBucket: swiftdrop-logs-111122223333
+  database:
+    host: swiftdrop-prod-aurora.cluster-abc.ap-southeast-2.rds.amazonaws.com
+    readerHost: swiftdrop-prod-aurora.cluster-ro-abc.ap-southeast-2.rds.amazonaws.com
+    masterSecretName: arn:aws:secretsmanager:ap-southeast-2:111122223333:secret:rds!cluster-abc
+  rabbitmq:
+    host: b-abc.mq.ap-southeast-2.on.aws
+    managementUrl: https://b-abc.mq.ap-southeast-2.on.aws
+  cache:
+    host: master.swiftdrop-prod-cache.abc.apse2.cache.amazonaws.com

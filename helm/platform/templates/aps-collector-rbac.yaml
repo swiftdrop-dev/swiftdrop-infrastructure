@@ -1,0 +1,39 @@
+{{- if .Values.prometheusScraper.enabled }}
+# Read access for the Amazon Managed Service for Prometheus managed scraper. Its EKS access entry maps
+# the scraper role to this user; these are the permissions AWS documents for the collector.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: aps-collector-role
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/part-of: swiftdrop-platform
+rules:
+  - apiGroups: [""]
+    resources: ["nodes", "nodes/proxy", "nodes/metrics", "services", "endpoints", "pods", "ingresses", "configmaps"]
+    verbs: ["describe", "get", "list", "watch"]
+  - apiGroups: ["extensions", "networking.k8s.io"]
+    resources: ["ingresses/status", "ingresses"]
+    verbs: ["describe", "get", "list", "watch"]
+  - apiGroups: ["metrics.eks.amazonaws.com"]
+    resources: ["kcm/metrics", "ksh/metrics"]
+    verbs: ["get"]
+  - nonResourceURLs: ["/metrics"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: aps-collector-user-role-binding
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/part-of: swiftdrop-platform
+subjects:
+  - kind: User
+    name: {{ .Values.prometheusScraper.userName }}
+    apiGroup: rbac.authorization.k8s.io
+roleRef:
+  kind: ClusterRole
+  name: aps-collector-role
+  apiGroup: rbac.authorization.k8s.io
+{{- end }}

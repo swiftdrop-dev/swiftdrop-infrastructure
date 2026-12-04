@@ -1,0 +1,28 @@
+{{- $g := .Values.global -}}
+# The managed data services, surfaced as Kubernetes Services (postgres.swiftdrop.svc, ...).
+# They are the cluster's names for Aurora, Amazon MQ and Valkey, used by operators and tooling
+# (psql from a debug pod, scripts/migrate-neon.sh). The services themselves connect to the AWS
+# endpoints directly, because TLS host-name verification needs the name on the certificate.
+{{- range $svc := list
+  (dict "name" "postgres" "host" $g.database.host "port" $g.database.port "purpose" "Aurora PostgreSQL writer")
+  (dict "name" "postgres-ro" "host" $g.database.readerHost "port" $g.database.port "purpose" "Aurora PostgreSQL reader")
+  (dict "name" "rabbitmq" "host" $g.rabbitmq.host "port" $g.rabbitmq.port "purpose" "Amazon MQ for RabbitMQ (AMQPS)")
+  (dict "name" "redis" "host" $g.cache.host "port" $g.cache.port "purpose" "ElastiCache for Valkey (TLS)") }}
+{{- if $svc.host }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $svc.name }}
+  labels:
+    {{- include "swiftdrop.labels" $ | nindent 4 }}
+  annotations:
+    swiftdrop.io/purpose: {{ $svc.purpose | quote }}
+spec:
+  type: ExternalName
+  externalName: {{ $svc.host }}
+  ports:
+    - name: tcp
+      port: {{ $svc.port }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,75 @@
+{{- $g := .Values.global -}}
+# One ALB (AWS Load Balancer Controller, IP targets) in front of api-gateway.
+# With a custom domain (certificateArn set): internet-facing, HTTPS on api.<domain>; CloudFront
+# reaches it through that hostname, and ExternalDNS writes the record from the rule host.
+# Without one: internal, HTTP:80, admitting only the VPC CIDR; its only client is the CloudFront VPC
+# origin, over AWS's private network. Viewers still get HTTPS from CloudFront.
+{{- $tls := ne ($g.ingress.certificateArn | default "") "" }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: swiftdrop
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+  annotations:
+    alb.ingress.kubernetes.io/load-balancer-name: {{ $g.ingress.loadBalancerName | quote }}
+    alb.ingress.kubernetes.io/scheme: {{ $g.ingress.scheme | default "internet-facing" }}
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/ip-address-type: ipv4
+    {{- if $tls }}
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/certificate-arn: {{ $g.ingress.certificateArn | quote }}
+    alb.ingress.kubernetes.io/ssl-policy: {{ $g.ingress.sslPolicy | quote }}
+    {{- else }}
+    {{- $internal := eq ($g.ingress.scheme | default "internet-facing") "internal" }}
+    {{- if not (or $internal $g.ingress.allowPlainHttp) }}
+    {{- fail "an ALB without a certificate must be internal (global.ingress.scheme: internal) or explicitly allowPlainHttp" }}
+    {{- end }}
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80}]'
+    {{- if $internal }}
+    alb.ingress.kubernetes.io/inbound-cidrs: {{ required "global.vpcCidr is required" $g.vpcCidr | quote }}
+    {{- end }}
+    {{- end }}
+    alb.ingress.kubernetes.io/wafv2-acl-arn: {{ required "global.ingress.wafAclArn is required" $g.ingress.wafAclArn | quote }}
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "10"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/target-group-attributes: deregistration_delay.timeout_seconds=30
+    # Idle timeout above the 20 s heartbeat of the live-update streams.
+    alb.ingress.kubernetes.io/load-balancer-attributes: >-
+      idle_timeout.timeout_seconds=120,routing.http.drop_invalid_header_fields.enabled=true{{- if $g.ingress.accessLogsBucket }},access_logs.s3.enabled=true,access_logs.s3.bucket={{ $g.ingress.accessLogsBucket }},access_logs.s3.prefix=alb{{- end }}
+    {{- if $g.apiHost }}
+    external-dns.alpha.kubernetes.io/hostname: {{ $g.apiHost | quote }}
+    {{- end }}
+spec:
+  ingressClassName: {{ $g.ingress.className }}
+  rules:
+    - {{- if $g.apiHost }}
+      host: {{ $g.apiHost | quote }}
+      {{- end }}
+      http:
+        paths:
+          {{- if and .Values.frontend.enabled .Values.frontend.ingress }}
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  name: http
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  name: http
+          {{- else }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  name: http
+          {{- end }}

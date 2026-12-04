@@ -1,0 +1,21 @@
+{{- if .Values.ciRbac.enabled }}
+# Lets the CI deploy role run `helm upgrade` in the application namespace and nowhere else.
+# `edit` aggregates the External Secrets CRDs, and it cannot create Roles or RoleBindings, so CI
+# cannot widen its own access. The namespace is created by scripts/deploy.sh before this chart.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: swiftdrop-ci-deployers
+  namespace: {{ .Values.ciRbac.namespace }}
+  labels:
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+    app.kubernetes.io/part-of: swiftdrop
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: {{ .Values.ciRbac.group | quote }}
+{{- end }}

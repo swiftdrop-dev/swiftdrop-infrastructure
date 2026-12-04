@@ -1,0 +1,176 @@
+{{- /*
+Optional fallback for the "database and broker deployed on Kubernetes" brief: PostgreSQL and
+RabbitMQ as StatefulSets on encrypted gp3 volumes (StorageClass from helm/platform). Off by default.
+They demonstrate the pattern; the services keep using Aurora and Amazon MQ.
+Credentials are generated once and kept across upgrades.
+*/ -}}
+{{- $ns := .Release.Namespace -}}
+{{- range $kind := list "postgresql" "rabbitmq" }}
+{{- $cfg := index $.Values.inCluster $kind }}
+{{- if $cfg.enabled }}
+{{- $secretName := printf "%s-incluster" $kind }}
+{{- $existing := lookup "v1" "Secret" $ns $secretName }}
+{{- $password := "" }}
+{{- if and $existing $existing.data }}
+{{- $password = index $existing.data "password" | b64dec }}
+{{- else }}
+{{- $password = randAlphaNum 32 }}
+{{- end }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ $secretName }}
+  labels:
+    {{- include "swiftdrop.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ $secretName }}
+  annotations:
+    helm.sh/resource-policy: keep
+type: Opaque
+stringData:
+  username: swiftdrop
+  password: {{ $password | quote }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $secretName }}
+  labels:
+    {{- include "swiftdrop.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ $secretName }}
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: {{ $secretName }}
+  ports:
+    {{- if eq $kind "postgresql" }}
+    - name: postgres
+      port: 5432
+    {{- else }}
+    - name: amqp
+      port: 5672
+    - name: management
+      port: 15672
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $secretName }}
+  labels:
+    {{- include "swiftdrop.labels" $ | nindent 4 }}
+    app.kubernetes.io/name: {{ $secretName }}
+spec:
+  serviceName: {{ $secretName }}
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $secretName }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $secretName }}
+        app.kubernetes.io/part-of: swiftdrop
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        {{- if eq $kind "postgresql" }}
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        {{- else }}
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        {{- end }}
+        seccompProfile:
+          type: RuntimeDefault
+      nodeSelector:
+        swiftdrop.io/workload: {{ .Values.global.nodeWorkload | default "apps" }}
+      containers:
+        - name: {{ $kind }}
+          image: {{ $cfg.image }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          {{- if eq $kind "postgresql" }}
+          env:
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: {{ $secretName }}, key: username } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: {{ $secretName }}, key: password } }
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - name: postgres
+              containerPort: 5432
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "swiftdrop"]
+            periodSeconds: 10
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: run
+              mountPath: /var/run/postgresql
+          {{- else }}
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom: { secretKeyRef: { name: {{ $secretName }}, key: username } }
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: { secretKeyRef: { name: {{ $secretName }}, key: password } }
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: management
+              containerPort: 15672
+          readinessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+            periodSeconds: 20
+            timeoutSeconds: 15
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq
+          {{- end }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+      {{- if eq $kind "postgresql" }}
+      volumes:
+        - name: run
+          emptyDir: {}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: gp3
+        resources:
+          requests:
+            storage: {{ $cfg.storage }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $secretName }}
+  labels:
+    {{- include "swiftdrop.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $secretName }}
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/part-of: swiftdrop
+{{- end }}
+{{- end }}

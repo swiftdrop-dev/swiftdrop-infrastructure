@@ -1,0 +1,74 @@
+{{- if .Values.bootstrap.rabbitmq.enabled }}
+{{- $g := .Values.global -}}
+{{- $services := include "swiftdrop.enabledServices" . | fromJson -}}
+# Amazon MQ accepts a single user through its API (the admin, from Terraform). This Job creates one
+# broker user per AMQP client over the RabbitMQ management API, with rights on the default vhost
+# (each service declares its own exchanges and queues). Idempotent: PUT creates or updates.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mq-bootstrap
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mq-bootstrap
+        app.kubernetes.io/part-of: swiftdrop-bootstrap
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: curl
+          image: {{ .Values.bootstrap.rabbitmq.image }}
+          securityContext:
+            {{- include "swiftdrop.containerSecurityContext" . | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: swiftdrop-bootstrap
+          env:
+            - name: MANAGEMENT_URL
+              value: {{ required "global.rabbitmq.managementUrl is required" $g.rabbitmq.managementUrl | trimSuffix "/" | quote }}
+            - name: SERVICES
+              value: {{ $out := list }}{{ range $name, $svc := $services }}{{ if $svc.rabbitmq }}{{ $out = append $out (include "swiftdrop.envName" $name) }}{{ end }}{{ end }}{{ join " " $out | quote }}
+          command: ["/bin/sh", "-ec"]
+          args:
+            - |
+              api() {
+                # Credentials go through a config read from stdin, not the process arguments.
+                method="$1"; path="$2"; body="$3"
+                printf 'user = "%s:%s"\n' "$MQ_ADMIN_USER" "$MQ_ADMIN_PASSWORD" | curl -fsS --config - \
+                  --retry 10 --retry-all-errors --retry-delay 5 \
+                  -X "$method" -H 'content-type: application/json' \
+                  ${body:+--data "$body"} "$MANAGEMENT_URL/api/$path" > /dev/null
+              }
+
+              api GET overview ""
+              for prefix in $SERVICES; do
+                user="$(printenv "${prefix}_MQ_USER")"
+                pass="$(printenv "${prefix}_MQ_PASSWORD")"
+                echo "ensuring broker user ${user}"
+                api PUT "users/${user}" "{\"password\":\"${pass}\",\"tags\":\"\"}"
+                api PUT "permissions/%2F/${user}" '{"configure":".*","write":".*","read":".*"}'
+              done
+              echo "broker bootstrap complete"
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 64Mi
+{{- end }}

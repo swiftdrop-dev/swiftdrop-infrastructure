@@ -1,0 +1,58 @@
+# SwiftDrop deployment log
+
+Every command that changed AWS, git or data, in order: what it did, the result, and how to undo it.
+Secret values are never recorded here.
+
+Account `929529202246`, region `ap-southeast-2`, caller `AccountFullAccessRole` (default profile).
+
+## 2026-12-04: Phase 0, preflight
+
+Read-only. No AWS, git or data changes. Findings: the organisation SCP region-locks most services to
+ap-southeast-2 (us-east-1 only allows CloudFront, WAF, ACM, Route 53, IAM, Budgets, Logs) and denies
+GuardDuty, Security Hub and Managed Grafana; On-Demand standard vCPU quota is 8.
+
+## 2026-12-04: Phase 1, repositories and CI/CD pipelines
+
+No AWS resources or GitHub settings were changed. Git only.
+
+| # | Repo | Command | Result | Undo |
+|---|------|---------|--------|------|
+| 1 | swiftdrop-infrastructure | `git commit` on `feature/aws-infrastructure` (previously uncommitted infrastructure) and follow-up commits | committed | `git reset` on the branch |
+| 2 | swiftdrop-infrastructure | `git push -u origin feature/aws-infrastructure` | new remote branch | `git push origin --delete feature/aws-infrastructure` |
+| 3 | swiftdrop-infrastructure | `gh pr create --draft` → main | PR #1 | `gh pr close 1` |
+| 4 | swiftdrop-backend | `git switch -c ci/aws-pipelines` (from `fix/swiftdrop-production-hardening`), commits, `git push -u` | new remote branch | `git push origin --delete ci/aws-pipelines` |
+| 5 | swiftdrop-backend | `gh pr create --draft` → `fix/swiftdrop-production-hardening` | PR #31 | `gh pr close 31` |
+| 6 | swiftdrop-frontend | `git switch -c ci/aws-pipelines` (from `fix/swiftdrop-production-hardening`), commits, `git push -u` | new remote branch | `git push origin --delete ci/aws-pipelines` |
+| 7 | swiftdrop-frontend | `gh pr create --draft` → `fix/swiftdrop-production-hardening` | PR #18 | `gh pr close 18` |
+
+## 2026-12-04: Phase 2, provisioning (in progress)
+
+Decisions (operator): stay on the AWS Free plan ($100 credit) with the free-plan profile in
+`terraform.tfvars.example` (single NAT, one Aurora instance, single-instance MQ, one Valkey node,
+Spot app nodes, no interface endpoints or managed Prometheus; about $0.72/hour), domain
+`swiftdrop.mooo.com` delegated from FreeDNS to Route 53, CodeBuild-hosted runner in the VPC for
+the backend deploy job, vCPU quota request to 32 (not needed by the free profile). Cloudinary is not
+used: proof-of-delivery photos go to the S3 POD bucket. The operator authorised running the remaining
+phases end to end (2026-12-04).
+
+| # | Target | Command | Result | Undo |
+|---|--------|---------|--------|------|
+| 1 | AWS Service Quotas | `aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-1216C47A --desired-value 32` | request `f92453f452d94513a518f382c72f462c3srwFTnq`, PENDING | none needed (a higher quota costs nothing); cannot be withdrawn once approved |
+| 2 | swiftdrop-infrastructure | commits on `feature/aws-infrastructure`: lean profile, single-Region CloudTrail, CodeBuild runner; `git push` | PR #1 updated | `git revert` |
+| 3 | swiftdrop-backend | commit on `ci/aws-pipelines`: deploy job on the CodeBuild runner; `git push` | PR #31 updated | `git revert` |
+| 4 | bootstrap | `terraform plan` (preview, hosted zone off) | 10 to add, 0 change, 0 destroy; nothing applied | n/a |
+| 5 | bootstrap | `terraform apply bootstrap.tfplan` (hosted_zone_name = swiftdrop.mooo.com) | 11 added: state bucket `swiftdrop-tfstate-929529202246` (versioning Enabled, SSE-KMS, Block Public Access 4/4), KMS key + alias, lock table `swiftdrop-tf-locks` (PITR on), Route 53 zone `Z08709267SO7EG4IQPEO` | `terraform -chdir=bootstrap destroy` after the main stack is destroyed and the state bucket is emptied |
+| 6 | terraform | `terraform init -backend-config=backend.hcl`; `terraform plan -out main.tfplan` | 310 to add, 0 change, 0 destroy (free-plan profile); not applied | n/a |
+
+Notes:
+- The default profile uses `aws login` sessions (15-minute credentials), which Terraform 1.9.5's S3
+  backend cannot read. Terraform runs with `AWS_CONFIG_FILE` pointing at a config whose `default`
+  profile is `credential_process = aws configure export-credentials --profile default`, so it uses
+  the same identity with automatic refresh. Nothing is stored or printed.
+- Bootstrap state is local (`bootstrap/terraform.tfstate`, mode 600, git-ignored). Keep it until
+  teardown; it is needed to destroy the bootstrap stack.
+| 7 | terraform | `terraform apply main.tfplan` (00:40Z) | 277 of 310 created (VPC, EKS control plane, MQ, Valkey, buckets, IAM, KMS, secrets, ECR). Failed: apps node group (Free plan refuses non-Free-Tier EC2 types), Aurora parameter group (PG18 `log_connections`), Config rule id, WAF description, CodeBuild webhook (connection PENDING). Interrupted at 01:22Z while ACM validation waited on DNS | `terraform destroy` |
+| 10 | operator | decision: no custom domain; use the CloudFront URL | `use_custom_domain = false` | set it back to true |
+| 11 | terraform | `terraform apply main2.tfplan`: 30 add, 3 change, 20 destroy (domain resources removed, node group m7i-flex.large On-Demand, Aurora created, carried-over webhook/OTP keys) | in progress | `terraform destroy` |
+| 8 | swiftdrop-backend | branch `feat/s3-delivery-photos`: S3 delivery photo storage; PR #32 → `ci/aws-pipelines`; fast-forwarded `ci/aws-pipelines` | pushed | `git revert 9b54b95` |
+| 9 | swiftdrop-infrastructure | commits: parcel-service gets `DELIVERY_PHOTO_BUCKET`, Cloudinary secret removed from the chart; `replicas: 0` fix and `values-bootstrap.yaml`; `scripts/github-setup.sh` | pushed to PR #1 | `git revert` |

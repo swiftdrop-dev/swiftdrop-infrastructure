@@ -1,0 +1,11 @@
+SwiftDrop {{ .Chart.AppVersion }} deployed to namespace {{ .Release.Namespace }} (images: {{ .Values.global.imageTag }}).
+
+  App:  https://{{ .Values.global.appHost }}
+  API:  https://{{ .Values.global.apiHost }}
+
+Check the rollout:
+  kubectl -n {{ .Release.Namespace }} get pods,ingress,externalsecrets
+  kubectl -n {{ .Release.Namespace }} get ingress swiftdrop -o jsonpath='{.status.loadBalancer.ingress[0].hostname}'
+
+The ALB and the {{ .Values.global.apiHost }} record take 2-3 minutes after the first install.
+Then enable the ALB alarms: terraform apply -var enable_alb_alarms=true

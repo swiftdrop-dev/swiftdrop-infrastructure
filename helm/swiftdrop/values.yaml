@@ -1,0 +1,204 @@
+# SwiftDrop application chart.
+#
+# Environment values (registry, hostnames, endpoints, ARNs) are rendered from Terraform outputs into
+# values-generated.yaml by scripts/render-values.sh. CI sets global.imageTag to the git SHA.
+#
+#   helm upgrade --install swiftdrop helm/swiftdrop -n swiftdrop \
+#     -f helm/swiftdrop/values-generated.yaml --set global.imageTag=<sha>
+
+global:
+  registry: ""          # <account>.dkr.ecr.<region>.amazonaws.com/swiftdrop
+  imageTag: ""          # git SHA pushed by CI
+  region: ""
+  appHost: ""           # app.<domain> (CloudFront)
+  apiHost: ""           # api.<domain> (ALB)
+  vpcCidr: ""
+  publicSubnetCidrs: [] # ALB subnets, allowed to reach api-gateway
+
+  replicas: 2
+  javaToolOptions: "-XX:+UseContainerSupport -XX:MaxRAMPercentage=75.0 -XX:InitialRAMPercentage=25.0 -XX:+ExitOnOutOfMemoryError -Djava.io.tmpdir=/tmp"
+  resources:
+    requests:
+      cpu: 500m
+      memory: 768Mi
+    limits:
+      memory: 1Gi
+
+  secretsPrefix: swiftdrop
+  externalSecrets:
+    storeName: aws-secrets-manager
+    refreshInterval: 1h
+
+  ingress:
+    className: alb
+    certificateArn: ""  # empty: no custom domain, internal HTTP ALB behind the CloudFront VPC origin
+    scheme: internet-facing # internal without a custom domain
+    # Plain HTTP on an internet-facing ALB. Only for an account without CloudFront and a domain,
+    # where no certificate can exist; never with a certificate available.
+    allowPlainHttp: false
+    sourceCidrs: [] # ALB subnets for the NetworkPolicies; defaults to publicSubnetCidrs
+    wafAclArn: ""
+    loadBalancerName: swiftdrop-prod
+    accessLogsBucket: ""
+    sslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+
+  database:
+    host: ""            # Aurora writer endpoint
+    readerHost: ""
+    port: 5432
+    masterSecretName: "" # RDS-managed master secret ARN (db-bootstrap Job only)
+    caMountPath: /etc/rds-ca
+    caFileName: rds-ca-bundle.pem
+
+  rabbitmq:
+    host: ""            # Amazon MQ broker host
+    port: 5671
+    managementUrl: ""   # https://<broker>.mq.<region>.on.aws (mq-bootstrap Job only)
+
+  cache:
+    host: ""
+    port: 6379
+
+  podBucket: ""
+
+  # Node label value (swiftdrop.io/workload) the application pods select: "apps" with a dedicated
+  # system node group, "system" when one shared node group runs everything.
+  nodeWorkload: apps
+
+  observability:
+    # CloudWatch Application Signals Java auto-instrumentation (traces to X-Ray, JVM/HTTP metrics).
+    applicationSignals: true
+
+# Settings every service receives (ConfigMap swiftdrop-shared). Values are templated.
+shared:
+  CORS_ALLOWED_ORIGINS: '{{ .Values.global.appScheme | default "https" }}://{{ .Values.global.appHost }}'
+  CORS_ALLOW_LOCALHOST: "false"
+  GOOGLE_VERIFY_ONLINE: "true"
+  PARCEL_OTP_LOCAL_DELIVERY_ENABLED: "false"
+  MERCHANT_WEBHOOK_ALLOW_LOCALHOST: "false"
+  MERCHANT_WEBHOOK_ALLOW_INSECURE_HTTP: "false"
+  AWS_REGION: "{{ .Values.global.region }}"
+
+# Defaults merged into every entry of `services`.
+serviceDefaults:
+  enabled: true
+  image:
+    repository: ""
+    tag: ""
+  replicas: 2
+  ingress: false
+  database: null
+  rabbitmq: false
+  secrets: []
+  env: {}
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilization: 70
+
+# One entry per service. `database.envPrefix` is the prefix the service reads (PARCEL_DB_URL, ...).
+# `secrets` adds keys from Secrets Manager (<secretsPrefix>/<secret>, property defaults to env).
+services:
+  api-gateway:
+    port: 8080
+    ingress: true
+    autoscaling:
+      enabled: true
+    secrets:
+      - { env: GEMINI_API_KEY, secret: gemini }
+
+  auth-service:
+    port: 8081
+    database: { name: auth_db, envPrefix: AUTH }
+    secrets:
+      - { env: GOOGLE_CLIENT_ID, secret: google-oauth }
+
+  parcel-service:
+    port: 8082
+    database: { name: parcel_db, envPrefix: PARCEL }
+    rabbitmq: true
+    autoscaling:
+      enabled: true
+    # Proof-of-delivery photos go to the private POD bucket (Pod Identity grants pod/* and receipts/*).
+    env:
+      DELIVERY_PHOTO_BUCKET: "{{ .Values.global.podBucket }}"
+    secrets:
+      - { env: PARCEL_OTP_HMAC_SECRET, secret: parcel-otp }
+
+  pricing-service:
+    port: 8083
+    database: { name: pricing_db, envPrefix: PRICING }
+
+  merchant-service:
+    port: 8084
+    database: { name: merchantdb, envPrefix: MERCHANT }
+    rabbitmq: true
+    secrets:
+      - { env: MERCHANT_WEBHOOK_ENCRYPTION_KEY, secret: merchant-webhook-key }
+
+  dispatch-service:
+    port: 8085
+    database: { name: dispatcherdb, envPrefix: DISPATCH }
+    rabbitmq: true
+    autoscaling:
+      enabled: true
+    secrets:
+      - { env: DISPATCH_SERVICE_TOKEN, secret: dispatch-service-token }
+
+  courier-service:
+    port: 8086
+    database: { name: courier_db, envPrefix: COURIER }
+    secrets:
+      - { env: DISPATCH_SERVICE_TOKEN, secret: dispatch-service-token }
+
+  tracking-service:
+    port: 8087
+    database: { name: tracking_db, envPrefix: TRACKING }
+    rabbitmq: true
+    autoscaling:
+      enabled: true
+
+  notification-service:
+    port: 8088
+    database: { name: notification_db, envPrefix: NOTIFICATION }
+    rabbitmq: true
+    env:
+      # Email and SMS are simulated until notification-service sends through SES/SNS.
+      NOTIFICATION_SIMULATION_MODE: "true"
+
+  # Local demo service: it has no production schema or deployment yet.
+  webhook-service:
+    enabled: false
+    port: 8089
+
+  reporting-service:
+    port: 8090
+
+# Optional: serve the same SPA build in-cluster with nginx (normally S3 + CloudFront).
+frontend:
+  enabled: false
+  ingress: false # true: the ALB routes / to it (no CloudFront)
+  imageTag: ""   # defaults to global.imageTag
+  port: 8080
+
+# Optional fallback for the "database and broker on Kubernetes" brief: in-cluster StatefulSets on
+# encrypted gp3 volumes. Demonstration only; the services keep using Aurora and Amazon MQ.
+inCluster:
+  postgresql:
+    enabled: false
+    image: public.ecr.aws/docker/library/postgres:18.7-alpine
+    storage: 10Gi
+  rabbitmq:
+    enabled: false
+    image: public.ecr.aws/docker/library/rabbitmq:3.13.7-management-alpine
+    storage: 5Gi
+
+# Hook Jobs that create the per-service Postgres roles/databases and broker users (idempotent).
+bootstrap:
+  database:
+    enabled: true
+    image: public.ecr.aws/docker/library/postgres:18.7-alpine
+  rabbitmq:
+    enabled: true
+    image: docker.io/curlimages/curl:8.23.0
