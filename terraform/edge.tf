@@ -8,6 +8,7 @@
 # ---------------------------------------------------------------------------------------------------
 
 resource "aws_s3_bucket" "frontend" {
+  #checkov:skip=CKV_AWS_145:Public SPA assets served through CloudFront OAC; SSE-S3 is sufficient
   bucket        = "${var.project}-frontend-${local.account_id}"
   force_destroy = var.force_destroy
 }
@@ -36,6 +37,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "frontend" {
     filter {}
     noncurrent_version_expiration {
       noncurrent_days = 7
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
     }
   }
 }
@@ -115,6 +119,10 @@ resource "aws_cloudfront_function" "spa_routing" {
 }
 
 resource "aws_cloudfront_distribution" "app" {
+  #checkov:skip=CKV2_AWS_32:SecurityHeadersPolicy is attached through local.response_headers_security_policy
+  #checkov:skip=CKV2_AWS_47:KnownBadInputs (Log4j) is in the web ACL rule list, which checkov cannot resolve
+  #checkov:skip=CKV_AWS_310:Single-region demo: one S3 origin, no failover origin
+  #checkov:skip=CKV_AWS_374:Public delivery app: no geo restriction by design
   enabled             = true
   is_ipv6_enabled     = true
   http_version        = "http2and3"

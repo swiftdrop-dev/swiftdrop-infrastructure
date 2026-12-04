@@ -96,6 +96,7 @@ resource "random_password" "mq_admin" {
 }
 
 resource "aws_mq_broker" "rabbitmq" {
+  #checkov:skip=CKV_AWS_209:Amazon MQ for RabbitMQ does not support customer managed KMS keys (ActiveMQ only)
   broker_name        = local.name
   engine_type        = "RabbitMQ"
   engine_version     = var.mq_engine_version
@@ -223,6 +224,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "pod" {
 
 # Access logs (ALB, CloudFront), CloudTrail and AWS Config. SSE-S3: ALB log delivery supports nothing else.
 resource "aws_s3_bucket" "logs" {
+  #checkov:skip=CKV_AWS_18:This is the access-log destination; it cannot log to itself
+  #checkov:skip=CKV_AWS_21:Log bucket: objects expire after 30 days, versioning adds nothing
+  #checkov:skip=CKV_AWS_145:ALB access logs only support SSE-S3, not SSE-KMS
   bucket        = "${var.project}-logs-${local.account_id}"
   force_destroy = var.force_destroy
 }
@@ -238,6 +242,7 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "logs" {
 
 # CloudFront standard logging writes with an ACL grant to its log-delivery account.
 resource "aws_s3_bucket_ownership_controls" "logs" {
+  #checkov:skip=CKV2_AWS_65:CloudFront standard logging writes with ACLs, so ACLs must stay enabled here
   bucket = aws_s3_bucket.logs.id
   rule {
     object_ownership = "BucketOwnerPreferred"
@@ -252,6 +257,9 @@ resource "aws_s3_bucket_lifecycle_configuration" "logs" {
     filter {}
     expiration {
       days = 30
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 1
     }
   }
 }

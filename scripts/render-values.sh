@@ -13,6 +13,7 @@ tf_output helm_platform_values > "$ROOT/helm/platform/values-generated.yaml"
 tf_output helm_swiftdrop_values > "$ROOT/helm/swiftdrop/values-generated.yaml"
 
 log "Downloading the Amazon RDS CA bundle"
+mkdir -p "$ROOT/helm/swiftdrop/files"
 bundle="$ROOT/helm/swiftdrop/files/rds-ca-bundle.pem"
 curl -fsSL --proto '=https' --tlsv1.2 -o "$bundle.tmp" https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem
 grep -q 'BEGIN CERTIFICATE' "$bundle.tmp" || die "downloaded RDS CA bundle is not a PEM file"

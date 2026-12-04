@@ -106,6 +106,7 @@ resource "aws_flow_log" "vpc" {
 # ---------------------------------------------------------------------------------------------------
 
 resource "aws_security_group" "vpc_endpoints" {
+  #checkov:skip=CKV2_AWS_5:Attached to the interface endpoints through module.vpc_endpoints
   name        = "${local.name}-vpc-endpoints"
   description = "HTTPS from inside the VPC to interface endpoints"
   vpc_id      = module.vpc.vpc_id
@@ -157,6 +158,7 @@ module "vpc_endpoints" {
 # ---------------------------------------------------------------------------------------------------
 
 resource "aws_security_group" "aurora" {
+  #checkov:skip=CKV2_AWS_5:Attached to the Aurora cluster through module.aurora
   name        = "${local.name}-aurora"
   description = "PostgreSQL from EKS nodes only"
   vpc_id      = module.vpc.vpc_id

@@ -106,7 +106,7 @@ data "aws_iam_policy_document" "ci_deploy" {
   }
 
   # Helm values rendered from Terraform outputs (hostnames and ARNs, no secrets): CI reads them
-  # instead of Terraform state.
+  # instead of Terraform state. The parameter is encrypted with the main key (EcrKms grants Decrypt).
   statement {
     sid       = "HelmValues"
     actions   = ["ssm:GetParameter"]
@@ -257,7 +257,8 @@ resource "aws_iam_role_policy_attachment" "infra_apply_admin" {
 resource "aws_ssm_parameter" "helm_swiftdrop_values" {
   name        = "/${var.project}/helm/swiftdrop-values"
   description = "Environment values for the swiftdrop Helm chart (same as scripts/render-values.sh writes)"
-  type        = "String"
+  type        = "SecureString"
+  key_id      = aws_kms_key.main.arn
   tier        = "Standard"
   value       = local.helm_swiftdrop_values
 }

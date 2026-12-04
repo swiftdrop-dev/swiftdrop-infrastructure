@@ -32,6 +32,7 @@ locals {
 }
 
 resource "aws_kms_key" "state" {
+  #checkov:skip=CKV2_AWS_64:Default key policy (account root) is intended: access is granted through IAM
   description             = "Encrypts the ${var.project} Terraform state"
   enable_key_rotation     = true
   deletion_window_in_days = 30
@@ -43,6 +44,7 @@ resource "aws_kms_alias" "state" {
 }
 
 resource "aws_s3_bucket" "state" {
+  #checkov:skip=CKV_AWS_18:State bucket access is recorded by CloudTrail; no separate log bucket in bootstrap
   bucket = local.state_bucket
 
   lifecycle {
@@ -152,6 +154,8 @@ resource "aws_dynamodb_table" "locks" {
 # Public zone for the domain (or a delegated subdomain). Point the registrar's NS records at the
 # name servers in the output before applying the main stack: its certificates validate through it.
 resource "aws_route53_zone" "public" {
+  #checkov:skip=CKV2_AWS_38:DNSSEC signing needs a KMS key in us-east-1, which the organisation SCP denies
+  #checkov:skip=CKV2_AWS_39:Query logging not required for the demo; CloudTrail records zone changes
   count = var.create_hosted_zone ? 1 : 0
   name  = var.hosted_zone_name
 

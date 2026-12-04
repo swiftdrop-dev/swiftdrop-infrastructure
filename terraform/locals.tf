@@ -3,6 +3,7 @@ data "aws_partition" "current" {}
 data "aws_region" "current" {}
 
 data "aws_availability_zones" "available" {
+  #checkov:skip=CKV_AWS_394:Only the first three AZs are used (slice), so a new AZ does not change the set
   state = "available"
   filter {
     name   = "opt-in-status"

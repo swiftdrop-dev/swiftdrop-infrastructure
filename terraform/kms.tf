@@ -8,6 +8,9 @@
 # - Buckets that receive ALB/CloudFront access logs use SSE-S3, the only option those services support.
 
 data "aws_iam_policy_document" "kms" {
+  #checkov:skip=CKV_AWS_109:Key policy: Resource "*" means this key; account root delegation is the standard key policy
+  #checkov:skip=CKV_AWS_111:Key policy: Resource "*" means this key
+  #checkov:skip=CKV_AWS_356:Key policy: Resource "*" means this key
   statement {
     sid       = "AccountAdministration"
     actions   = ["kms:*"]
