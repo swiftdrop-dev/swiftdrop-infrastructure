@@ -3,6 +3,8 @@
 # demo inboxes) before the demo.
 
 resource "aws_sesv2_email_identity" "domain" {
+  count = var.use_custom_domain ? 1 : 0
+
   email_identity = var.hosted_zone_name
 
   dkim_signing_attributes {
@@ -11,23 +13,27 @@ resource "aws_sesv2_email_identity" "domain" {
 }
 
 resource "aws_route53_record" "ses_dkim" {
-  count = 3
+  count = var.use_custom_domain ? 3 : 0
 
-  zone_id = data.aws_route53_zone.public.zone_id
-  name    = "${aws_sesv2_email_identity.domain.dkim_signing_attributes[0].tokens[count.index]}._domainkey.${var.hosted_zone_name}"
+  zone_id = data.aws_route53_zone.public[0].zone_id
+  name    = "${aws_sesv2_email_identity.domain[0].dkim_signing_attributes[0].tokens[count.index]}._domainkey.${var.hosted_zone_name}"
   type    = "CNAME"
   ttl     = 600
-  records = ["${aws_sesv2_email_identity.domain.dkim_signing_attributes[0].tokens[count.index]}.dkim.amazonses.com"]
+  records = ["${aws_sesv2_email_identity.domain[0].dkim_signing_attributes[0].tokens[count.index]}.dkim.amazonses.com"]
 }
 
 resource "aws_sesv2_email_identity_mail_from_attributes" "domain" {
-  email_identity         = aws_sesv2_email_identity.domain.email_identity
+  count = var.use_custom_domain ? 1 : 0
+
+  email_identity         = aws_sesv2_email_identity.domain[0].email_identity
   mail_from_domain       = "mail.${var.hosted_zone_name}"
   behavior_on_mx_failure = "USE_DEFAULT_VALUE"
 }
 
 resource "aws_route53_record" "ses_mail_from_mx" {
-  zone_id = data.aws_route53_zone.public.zone_id
+  count = var.use_custom_domain ? 1 : 0
+
+  zone_id = data.aws_route53_zone.public[0].zone_id
   name    = "mail.${var.hosted_zone_name}"
   type    = "MX"
   ttl     = 600
@@ -35,7 +41,9 @@ resource "aws_route53_record" "ses_mail_from_mx" {
 }
 
 resource "aws_route53_record" "ses_mail_from_spf" {
-  zone_id = data.aws_route53_zone.public.zone_id
+  count = var.use_custom_domain ? 1 : 0
+
+  zone_id = data.aws_route53_zone.public[0].zone_id
   name    = "mail.${var.hosted_zone_name}"
   type    = "TXT"
   ttl     = 600
@@ -43,7 +51,9 @@ resource "aws_route53_record" "ses_mail_from_spf" {
 }
 
 resource "aws_route53_record" "dmarc" {
-  zone_id = data.aws_route53_zone.public.zone_id
+  count = var.use_custom_domain ? 1 : 0
+
+  zone_id = data.aws_route53_zone.public[0].zone_id
   name    = "_dmarc.${var.hosted_zone_name}"
   type    = "TXT"
   ttl     = 600

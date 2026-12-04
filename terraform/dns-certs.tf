@@ -1,13 +1,17 @@
 # The public zone is created by bootstrap/ (and delegated at the registrar) before this stack runs.
 data "aws_route53_zone" "public" {
+  count = var.use_custom_domain ? 1 : 0
+
   name         = var.hosted_zone_name
   private_zone = false
 }
 
 # app.<domain>: CloudFront, so the certificate must live in us-east-1.
 resource "aws_acm_certificate" "app" {
+  count = var.use_custom_domain ? 1 : 0
+
   provider          = aws.us_east_1
-  domain_name       = local.app_host
+  domain_name       = local.domain_app_host
   validation_method = "DNS"
 
   lifecycle {
@@ -17,7 +21,9 @@ resource "aws_acm_certificate" "app" {
 
 # api.<domain>: the regional ALB created by the AWS Load Balancer Controller.
 resource "aws_acm_certificate" "api" {
-  domain_name       = local.api_host
+  count = var.use_custom_domain ? 1 : 0
+
+  domain_name       = local.domain_api_host
   validation_method = "DNS"
 
   lifecycle {
@@ -27,15 +33,15 @@ resource "aws_acm_certificate" "api" {
 
 locals {
   certificate_validation_records = merge(
-    { for o in aws_acm_certificate.app.domain_validation_options : "app-${o.domain_name}" => o },
-    { for o in aws_acm_certificate.api.domain_validation_options : "api-${o.domain_name}" => o },
+    { for o in flatten(aws_acm_certificate.app[*].domain_validation_options) : "app-${o.domain_name}" => o },
+    { for o in flatten(aws_acm_certificate.api[*].domain_validation_options) : "api-${o.domain_name}" => o },
   )
 }
 
 resource "aws_route53_record" "certificate_validation" {
   for_each = local.certificate_validation_records
 
-  zone_id         = data.aws_route53_zone.public.zone_id
+  zone_id         = data.aws_route53_zone.public[0].zone_id
   name            = each.value.resource_record_name
   type            = each.value.resource_record_type
   records         = [each.value.resource_record_value]
@@ -44,22 +50,26 @@ resource "aws_route53_record" "certificate_validation" {
 }
 
 resource "aws_acm_certificate_validation" "app" {
+  count = var.use_custom_domain ? 1 : 0
+
   provider                = aws.us_east_1
-  certificate_arn         = aws_acm_certificate.app.arn
+  certificate_arn         = aws_acm_certificate.app[0].arn
   validation_record_fqdns = [for k, r in aws_route53_record.certificate_validation : r.fqdn if startswith(k, "app-")]
 }
 
 resource "aws_acm_certificate_validation" "api" {
-  certificate_arn         = aws_acm_certificate.api.arn
+  count = var.use_custom_domain ? 1 : 0
+
+  certificate_arn         = aws_acm_certificate.api[0].arn
   validation_record_fqdns = [for k, r in aws_route53_record.certificate_validation : r.fqdn if startswith(k, "api-")]
 }
 
 # app.<domain> -> CloudFront. api.<domain> is written by ExternalDNS from the Ingress.
 resource "aws_route53_record" "app" {
-  for_each = toset(["A", "AAAA"])
+  for_each = toset(var.use_custom_domain ? ["A", "AAAA"] : [])
 
-  zone_id = data.aws_route53_zone.public.zone_id
-  name    = local.app_host
+  zone_id = data.aws_route53_zone.public[0].zone_id
+  name    = local.domain_app_host
   type    = each.value
 
   alias {

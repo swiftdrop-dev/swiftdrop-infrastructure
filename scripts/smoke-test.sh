@@ -36,7 +36,9 @@ check "client-side route served index.html" bash -c "[[ \"$(ctype "$app/parcels/
 check "HTTP redirects to HTTPS" test "$(status "${app/https:/http:}/")" = 301
 
 log "API through CloudFront and directly"
-for base in "$app" "$api"; do
+bases=("$app")
+[[ "$api" != "$app" ]] && bases+=("$api") # without a custom domain the API is only behind CloudFront
+for base in "${bases[@]}"; do
   code="$(status "$base/api/v1/tracking/public/SMOKE-TEST-0000")"
   check "$base public tracking answers from the API (got $code)" bash -c "[[ $code =~ ^(200|404)$ ]]"
   check "$base API errors are JSON, not the SPA" bash -c "[[ \"$(ctype "$base/api/v1/tracking/public/SMOKE-TEST-0000")\" == application/json* ]]"

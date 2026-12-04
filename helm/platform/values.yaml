@@ -52,6 +52,7 @@ external-secrets:
         effect: NoSchedule
 
 external-dns:
+  enabled: true # false without a custom domain
   provider:
     name: aws
   serviceAccount:

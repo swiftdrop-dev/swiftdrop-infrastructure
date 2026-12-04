@@ -15,7 +15,8 @@ output "app_url" {
 }
 
 output "api_url" {
-  value = "https://${local.api_host}"
+  description = "Base URL of the API (paths are /api/v1/...). Without a custom domain it is the app URL: the API is only reachable through CloudFront."
+  value       = var.use_custom_domain ? "https://${local.api_host}" : "https://${local.app_host}"
 }
 
 output "ecr_registry" {
@@ -98,7 +99,8 @@ output "helm_platform_values" {
         vpcId       = module.vpc.vpc_id
       }
       external-dns = {
-        domainFilters = [var.hosted_zone_name]
+        enabled       = var.use_custom_domain
+        domainFilters = var.use_custom_domain ? [var.hosted_zone_name] : []
         txtOwnerId    = module.eks.cluster_name
         env           = [{ name = "AWS_DEFAULT_REGION", value = local.region }]
       }

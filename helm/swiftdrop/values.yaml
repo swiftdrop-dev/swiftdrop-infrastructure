@@ -31,7 +31,8 @@ global:
 
   ingress:
     className: alb
-    certificateArn: ""
+    certificateArn: ""  # empty: no custom domain, internal HTTP ALB behind the CloudFront VPC origin
+    scheme: internet-facing # internal without a custom domain
     wafAclArn: ""
     loadBalancerName: swiftdrop-prod
     accessLogsBucket: ""

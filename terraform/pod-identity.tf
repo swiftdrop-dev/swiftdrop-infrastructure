@@ -22,12 +22,13 @@ module "aws_lb_controller_pod_identity" {
 }
 
 module "external_dns_pod_identity" {
+  count   = var.use_custom_domain ? 1 : 0
   source  = "terraform-aws-modules/eks-pod-identity/aws"
   version = "2.12.0"
 
   name                          = "${local.name}-external-dns"
   attach_external_dns_policy    = true
-  external_dns_hosted_zone_arns = [data.aws_route53_zone.public.arn]
+  external_dns_hosted_zone_arns = [data.aws_route53_zone.public[0].arn]
 
   associations = {
     this = {
@@ -158,8 +159,9 @@ locals {
     # Customer email through SES, SMS through SNS.
     "notification-service" = [
       {
+        # Without a domain there is no SES identity; the statement then names none and grants nothing.
         actions   = ["ses:SendEmail", "ses:SendRawEmail"]
-        resources = [aws_sesv2_email_identity.domain.arn]
+        resources = length(aws_sesv2_email_identity.domain) > 0 ? [aws_sesv2_email_identity.domain[0].arn] : ["arn:${local.partition}:ses:${local.region}:${local.account_id}:identity/none"]
       },
       {
         # SMS publishes to a phone number, which has no ARN; deny topic publishing below.

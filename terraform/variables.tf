@@ -30,9 +30,32 @@ variable "vpc_cidr" {
 # DNS and access
 # ---------------------------------------------------------------------------------------------------
 
+variable "use_custom_domain" {
+  description = <<-EOT
+    true: app.<hosted_zone_name> on CloudFront and api.<hosted_zone_name> on a public HTTPS ALB, with
+    ACM certificates, Route 53 records, ExternalDNS and an SES domain identity.
+    false: no domain at all. The app is served at CloudFront's own https://<id>.cloudfront.net, and
+    /api/* reaches an internal ALB through a CloudFront VPC origin (private, never on the internet).
+  EOT
+  type        = bool
+  default     = true
+}
+
+variable "api_origin_ready" {
+  description = "Without a custom domain: set to true once the Ingress has created the internal ALB, to add the CloudFront VPC origin and the /api/* route (second apply)."
+  type        = bool
+  default     = false
+}
+
 variable "hosted_zone_name" {
-  description = "Existing public Route 53 zone (created by bootstrap/), e.g. swiftdrop.example.com."
+  description = "Existing public Route 53 zone (created by bootstrap/), e.g. swiftdrop.example.com. Required when use_custom_domain is true."
   type        = string
+  default     = ""
+
+  validation {
+    condition     = !var.use_custom_domain || var.hosted_zone_name != ""
+    error_message = "hosted_zone_name is required when use_custom_domain is true."
+  }
 }
 
 variable "app_subdomain" {

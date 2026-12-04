@@ -24,8 +24,14 @@ locals {
   app_subnets    = [for i in range(3) : cidrsubnet(var.vpc_cidr, 4, i + 1)]
   data_subnets   = [for i in range(3) : cidrsubnet(var.vpc_cidr, 8, 64 + i)]
 
-  app_host = "${var.app_subdomain}.${var.hosted_zone_name}"
-  api_host = "${var.api_subdomain}.${var.hosted_zone_name}"
+  # Hostnames with a custom domain. Without one the app host is CloudFront's own domain and there
+  # is no public API host (the API is only reachable through CloudFront /api/*).
+  domain_app_host = "${var.app_subdomain}.${var.hosted_zone_name}"
+  domain_api_host = "${var.api_subdomain}.${var.hosted_zone_name}"
+  app_host        = var.use_custom_domain ? local.domain_app_host : aws_cloudfront_distribution.app.domain_name
+  api_host        = var.use_custom_domain ? local.domain_api_host : ""
+  # Without a domain the API origin exists only after the Ingress created the ALB (api_origin_ready).
+  api_origin_enabled = var.use_custom_domain || var.api_origin_ready
 
   namespace = "swiftdrop"
   # Kubernetes group of the CI deploy role (eks.tf access entry, bound in helm/platform ci-rbac.yaml).

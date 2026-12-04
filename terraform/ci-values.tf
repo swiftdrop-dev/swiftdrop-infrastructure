@@ -11,7 +11,8 @@ locals {
       # ALB subnets: the only sources allowed to reach api-gateway from outside the namespace.
       publicSubnetCidrs = module.vpc.public_subnets_cidr_blocks
       ingress = {
-        certificateArn   = aws_acm_certificate_validation.api.certificate_arn
+        certificateArn   = var.use_custom_domain ? aws_acm_certificate_validation.api[0].certificate_arn : ""
+        scheme           = var.use_custom_domain ? "internet-facing" : "internal"
         wafAclArn        = aws_wafv2_web_acl.alb.arn
         loadBalancerName = var.alb_name
         accessLogsBucket = aws_s3_bucket.logs.id

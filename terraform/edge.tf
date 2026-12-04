@@ -94,6 +94,31 @@ locals {
 
 # CloudFront adds this header on its way to the ALB. The regional WAF trusts the CloudFront edge's
 # own per-client rate limiting for requests that carry it, instead of rate limiting CloudFront's IPs.
+# Without a custom domain: the internal ALB the Ingress created (looked up by its fixed name) and the
+# CloudFront VPC origin in front of it. CloudFront places its endpoints in the ALB's private subnets;
+# the ALB admits only the VPC CIDR (Ingress inbound-cidrs).
+data "aws_lb" "api" {
+  count = !var.use_custom_domain && var.api_origin_ready ? 1 : 0
+  name  = var.alb_name
+}
+
+resource "aws_cloudfront_vpc_origin" "api" {
+  count = !var.use_custom_domain && var.api_origin_ready ? 1 : 0
+
+  vpc_origin_endpoint_config {
+    name                   = "${local.name}-api"
+    arn                    = data.aws_lb.api[0].arn
+    http_port              = 80
+    https_port             = 443
+    origin_protocol_policy = "http-only"
+
+    origin_ssl_protocols {
+      items    = ["TLSv1.2"]
+      quantity = 1
+    }
+  }
+}
+
 resource "random_password" "origin_verify" {
   length  = 48
   special = false
@@ -123,11 +148,12 @@ resource "aws_cloudfront_distribution" "app" {
   #checkov:skip=CKV2_AWS_47:KnownBadInputs (Log4j) is in the web ACL rule list, which checkov cannot resolve
   #checkov:skip=CKV_AWS_310:Single-region demo: one S3 origin, no failover origin
   #checkov:skip=CKV_AWS_374:Public delivery app: no geo restriction by design
-  enabled             = true
-  is_ipv6_enabled     = true
-  http_version        = "http2and3"
-  comment             = "SwiftDrop app (${local.app_host})"
-  aliases             = [local.app_host]
+  enabled         = true
+  is_ipv6_enabled = true
+  http_version    = "http2and3"
+  #checkov:skip=CKV_AWS_174:Without a custom domain the default *.cloudfront.net certificate is used; CloudFront still negotiates TLS 1.2+ with current browsers
+  comment             = var.use_custom_domain ? "SwiftDrop app (${local.domain_app_host})" : "SwiftDrop app"
+  aliases             = var.use_custom_domain ? [local.domain_app_host] : []
   default_root_object = "index.html"
   price_class         = "PriceClass_200"
   web_acl_id          = aws_wafv2_web_acl.cloudfront.arn
@@ -138,24 +164,41 @@ resource "aws_cloudfront_distribution" "app" {
     origin_access_control_id = aws_cloudfront_origin_access_control.frontend.id
   }
 
-  # The API origin is the ALB through its own hostname, so TLS to the origin validates against the
-  # api.<domain> certificate. The viewer's Host header is not forwarded.
-  origin {
-    origin_id   = local.api_origin_id
-    domain_name = local.api_host
+  # The API origin. With a custom domain: the public ALB through api.<domain>, so TLS to the origin
+  # validates against its certificate. Without one: the internal ALB through a CloudFront VPC
+  # origin, over AWS's private network (the ALB has no public address). The viewer's Host header is
+  # not forwarded either way.
+  dynamic "origin" {
+    for_each = local.api_origin_enabled ? [1] : []
+    content {
+      origin_id   = local.api_origin_id
+      domain_name = var.use_custom_domain ? local.domain_api_host : data.aws_lb.api[0].dns_name
 
-    custom_origin_config {
-      http_port                = 80
-      https_port               = 443
-      origin_protocol_policy   = "https-only"
-      origin_ssl_protocols     = ["TLSv1.2"]
-      origin_read_timeout      = 60
-      origin_keepalive_timeout = 60
-    }
+      dynamic "custom_origin_config" {
+        for_each = var.use_custom_domain ? [1] : []
+        content {
+          http_port                = 80
+          https_port               = 443
+          origin_protocol_policy   = "https-only"
+          origin_ssl_protocols     = ["TLSv1.2"]
+          origin_read_timeout      = 60
+          origin_keepalive_timeout = 60
+        }
+      }
 
-    custom_header {
-      name  = "X-Origin-Verify"
-      value = random_password.origin_verify.result
+      dynamic "vpc_origin_config" {
+        for_each = var.use_custom_domain ? [] : [1]
+        content {
+          vpc_origin_id            = aws_cloudfront_vpc_origin.api[0].id
+          origin_read_timeout      = 60
+          origin_keepalive_timeout = 60
+        }
+      }
+
+      custom_header {
+        name  = "X-Origin-Verify"
+        value = random_password.origin_verify.result
+      }
     }
   }
 
@@ -189,15 +232,18 @@ resource "aws_cloudfront_distribution" "app" {
 
   # Same-origin API calls (no CORS) and the live-update streams (Server-Sent Events): never cached,
   # all headers, cookies and query strings forwarded. Compression stays off so events stream at once.
-  ordered_cache_behavior {
-    path_pattern             = "/api/*"
-    target_origin_id         = local.api_origin_id
-    viewer_protocol_policy   = "https-only"
-    allowed_methods          = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
-    cached_methods           = ["GET", "HEAD"]
-    compress                 = false
-    cache_policy_id          = local.cache_policy_caching_disabled
-    origin_request_policy_id = local.origin_request_all_except_host
+  dynamic "ordered_cache_behavior" {
+    for_each = local.api_origin_enabled ? [1] : []
+    content {
+      path_pattern             = "/api/*"
+      target_origin_id         = local.api_origin_id
+      viewer_protocol_policy   = "https-only"
+      allowed_methods          = ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"]
+      cached_methods           = ["GET", "HEAD"]
+      compress                 = false
+      cache_policy_id          = local.cache_policy_caching_disabled
+      origin_request_policy_id = local.origin_request_all_except_host
+    }
   }
 
   restrictions {
@@ -207,9 +253,10 @@ resource "aws_cloudfront_distribution" "app" {
   }
 
   viewer_certificate {
-    acm_certificate_arn      = aws_acm_certificate_validation.app.certificate_arn
-    ssl_support_method       = "sni-only"
-    minimum_protocol_version = "TLSv1.2_2021"
+    acm_certificate_arn            = var.use_custom_domain ? aws_acm_certificate_validation.app[0].certificate_arn : null
+    ssl_support_method             = var.use_custom_domain ? "sni-only" : null
+    minimum_protocol_version       = var.use_custom_domain ? "TLSv1.2_2021" : "TLSv1"
+    cloudfront_default_certificate = !var.use_custom_domain
   }
 
   logging_config {
@@ -242,7 +289,7 @@ resource "aws_wafv2_web_acl" "cloudfront" {
   provider = aws.us_east_1
 
   name        = "${local.name}-cloudfront"
-  description = "SwiftDrop app.${var.hosted_zone_name}"
+  description = "SwiftDrop app (CloudFront)"
   scope       = "CLOUDFRONT"
 
   default_action {
@@ -340,7 +387,7 @@ resource "aws_wafv2_web_acl" "cloudfront" {
 
 resource "aws_wafv2_web_acl" "alb" {
   name        = "${local.name}-alb"
-  description = "SwiftDrop ${local.api_host} (merchant API, and CloudFront /api traffic)"
+  description = "SwiftDrop API ALB (CloudFront /api traffic, and api.<domain> with a custom domain)"
   scope       = "REGIONAL"
 
   default_action {
