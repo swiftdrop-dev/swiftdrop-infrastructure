@@ -56,3 +56,20 @@ Notes:
 | 11 | terraform | `terraform apply main2.tfplan`: 30 add, 3 change, 20 destroy (domain resources removed, node group m7i-flex.large On-Demand, Aurora created, carried-over webhook/OTP keys) | in progress | `terraform destroy` |
 | 8 | swiftdrop-backend | branch `feat/s3-delivery-photos`: S3 delivery photo storage; PR #32 → `ci/aws-pipelines`; fast-forwarded `ci/aws-pipelines` | pushed | `git revert 9b54b95` |
 | 9 | swiftdrop-infrastructure | commits: parcel-service gets `DELIVERY_PHOTO_BUCKET`, Cloudinary secret removed from the chart; `replicas: 0` fix and `values-bootstrap.yaml`; `scripts/github-setup.sh` | pushed to PR #1 | `git revert` |
+
+## 2026-12-04: Phases 2-4 completed (Free plan), PRs merged
+
+| # | Target | Action | Result | Undo |
+|---|--------|--------|--------|------|
+| 12 | terraform | applies 3-5: `database_mode = rds` (RDS PostgreSQL 18.7, db.t4g.micro), `enable_cloudfront = false` (CloudFront refused until AWS Support verifies the account), `api_origin_ready = true` | applied | `terraform destroy` |
+| 13 | cluster | `helm install platform` (LB controller, External Secrets, Cluster Autoscaler, metrics-server) | deployed | `helm uninstall platform -n kube-system` |
+| 14 | cluster | `helm install swiftdrop` with `values-bootstrap.yaml` (hooks only, zero replicas) | 8 databases and roles, MQ users, 11 secrets synced | `helm uninstall swiftdrop -n swiftdrop` |
+| 15 | data | `scripts/migrate-neon.sh` (Neon read-only, TLS verified) | 8 databases, 41 tables, row counts equal to Neon | drop and recreate the databases (db-bootstrap Job); Neon is unchanged |
+| 16 | ECR | backend images `9b54b95da36c`, frontend `55dda923776d`, built locally (GitHub Actions incident) | pushed | images are immutable; delete by tag if needed |
+| 17 | cluster | `helm upgrade swiftdrop` with images | 11 workloads Ready; smoke test passes | `helm rollback swiftdrop` |
+| 18 | GitHub | merged infra #1, backend #31 (retargeted to main), frontend #18 (retargeted to main) | main has the pipelines; no deploy ran (no repository variables yet) | `git revert -m 1 <merge commit>` |
+
+App: http://swiftdrop-prod-791731269.ap-southeast-2.elb.amazonaws.com (plain HTTP until CloudFront is enabled).
+| 19 | swiftdrop-backend | PR #40 `dev → main` (Gemini timeouts, webhook DB default), CI 27/27 green | merged `6ae1a45` | `git revert -m 1 6ae1a45` |
+| 20 | ECR | backend `6ae1a45d552b`, frontend `7a331135a794` (frontend PR #23: nginx 1.29-alpine, fixes 3 critical CVEs) | pushed | images are immutable |
+| 21 | cluster | `helm upgrade --atomic` to backend main | FAILED: parcel-service `missing table [customer_parcel_history]` (no migration for the new `customer_parcels` entity); automatically rolled back to revision 5 (`9b54b95da36c`), app verified healthy | n/a (rolled back) |
