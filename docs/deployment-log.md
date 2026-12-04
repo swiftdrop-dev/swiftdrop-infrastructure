@@ -27,9 +27,13 @@ No AWS resources or GitHub settings were changed. Git only.
 
 ## 2026-12-04: Phase 2, provisioning (in progress)
 
-Decisions (operator): upgrade the account from the Free plan to the Paid plan (operator action in the
-console), lean sizing (`high_availability = false`), CodeBuild-hosted runner in the VPC for the
-backend deploy job, vCPU quota request to 32.
+Decisions (operator): stay on the AWS Free plan ($100 credit) with the free-plan profile in
+`terraform.tfvars.example` (single NAT, one Aurora instance, single-instance MQ, one Valkey node,
+Spot app nodes, no interface endpoints or managed Prometheus; about $0.72/hour), domain
+`swiftdrop.mooo.com` delegated from FreeDNS to Route 53, CodeBuild-hosted runner in the VPC for
+the backend deploy job, vCPU quota request to 32 (not needed by the free profile). Cloudinary is not
+used: proof-of-delivery photos go to the S3 POD bucket. The operator authorised running the remaining
+phases end to end (2026-12-04).
 
 | # | Target | Command | Result | Undo |
 |---|--------|---------|--------|------|
@@ -47,3 +51,6 @@ Notes:
   the same identity with automatic refresh. Nothing is stored or printed.
 - Bootstrap state is local (`bootstrap/terraform.tfstate`, mode 600, git-ignored). Keep it until
   teardown; it is needed to destroy the bootstrap stack.
+| 7 | terraform | `terraform apply main.tfplan` (started 2026-12-04 ~00:40Z) | in progress; ACM validation waits for the FreeDNS NS delegation | `terraform destroy` (see the teardown section) |
+| 8 | swiftdrop-backend | branch `feat/s3-delivery-photos`: S3 delivery photo storage; PR #32 → `ci/aws-pipelines`; fast-forwarded `ci/aws-pipelines` | pushed | `git revert 9b54b95` |
+| 9 | swiftdrop-infrastructure | commits: parcel-service gets `DELIVERY_PHOTO_BUCKET`, Cloudinary secret removed from the chart; `replicas: 0` fix and `values-bootstrap.yaml`; `scripts/github-setup.sh` | pushed to PR #1 | `git revert` |
