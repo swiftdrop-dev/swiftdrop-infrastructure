@@ -7,6 +7,8 @@ Call with (dict "root" $ "name" $name "svc" $svc).
 {{- $root := .root -}}
 {{- $g := $root.Values.global -}}
 {{- $svc := .svc -}}
+{{- /* hasKey, not default: "default" treats 0 as unset, which made replicas: 0 impossible. */ -}}
+{{- $replicas := ternary $svc.replicas $g.replicas (hasKey $svc "replicas") | int -}}
 {{- $name := .name -}}
 ---
 apiVersion: v1
@@ -120,7 +122,7 @@ metadata:
     {{- include "service.labels" $ctx | nindent 4 }}
 spec:
   {{- if not $svc.autoscaling.enabled }}
-  replicas: {{ $svc.replicas | default $g.replicas }}
+  replicas: {{ $replicas }}
   {{- end }}
   revisionHistoryLimit: 5
   strategy:
@@ -255,7 +257,7 @@ spec:
       targetPort: http
 {{- /* A PodDisruptionBudget only when at least two replicas run: with one replica, minAvailable: 1
        would block every node drain (upgrades, autoscaler scale-down, Spot rebalancing). */}}
-{{- $minPods := ternary ($svc.autoscaling.minReplicas | default 2) ($svc.replicas | default $g.replicas) $svc.autoscaling.enabled | int }}
+{{- $minPods := ternary ($svc.autoscaling.minReplicas | default 2) $replicas $svc.autoscaling.enabled | int }}
 {{- if ge $minPods 2 }}
 ---
 apiVersion: policy/v1

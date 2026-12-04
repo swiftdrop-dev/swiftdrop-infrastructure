@@ -1,0 +1,53 @@
+# First install only (scripts/migrate-neon.sh): the hooks create secrets, databases, roles and broker
+# users, while every Deployment stays at zero replicas, so no image is needed and the databases are
+# empty for the restore. The pipeline's first deploy then sets the real replica counts.
+serviceDefaults:
+  replicas: 0
+  autoscaling:
+    enabled: false
+services:
+  api-gateway:
+    replicas: 0
+    autoscaling:
+      enabled: false
+  auth-service:
+    replicas: 0
+    autoscaling:
+      enabled: false
+  parcel-service:
+    replicas: 0
+    autoscaling:
+      enabled: false
+  pricing-service:
+    replicas: 0
+    autoscaling:
+      enabled: false
+  merchant-service:
+    replicas: 0
+    autoscaling:
+      enabled: false
+  dispatch-service:
+    replicas: 0
+    autoscaling:
+      enabled: false
+  courier-service:
+    replicas: 0
+    autoscaling:
+      enabled: false
+  tracking-service:
+    replicas: 0
+    autoscaling:
+      enabled: false
+  notification-service:
+    replicas: 0
+    autoscaling:
+      enabled: false
+  webhook-service:
+    replicas: 0
+    autoscaling:
+      enabled: false
+  reporting-service:
+    replicas: 0
+    autoscaling:
+      enabled: false
+
