@@ -21,25 +21,33 @@ resource "aws_cloudwatch_log_group" "container_insights" {
 # ---------------------------------------------------------------------------------------------------
 
 resource "aws_prometheus_workspace" "main" {
+  count = var.enable_managed_prometheus ? 1 : 0
+
   alias       = local.name
   kms_key_arn = aws_kms_key.main.arn
 
   logging_configuration {
-    log_group_arn = "${aws_cloudwatch_log_group.prometheus.arn}:*"
+    log_group_arn = "${aws_cloudwatch_log_group.prometheus[0].arn}:*"
   }
 }
 
 resource "aws_cloudwatch_log_group" "prometheus" {
+  count = var.enable_managed_prometheus ? 1 : 0
+
   name              = "/aws/prometheus/${local.name}"
   retention_in_days = var.log_retention_days
   kms_key_id        = aws_kms_key.main.arn
 }
 
-data "aws_prometheus_default_scraper_configuration" "this" {}
+data "aws_prometheus_default_scraper_configuration" "this" {
+  count = var.enable_managed_prometheus ? 1 : 0
+}
 
 resource "aws_prometheus_scraper" "eks" {
+  count = var.enable_managed_prometheus ? 1 : 0
+
   alias                = local.name
-  scrape_configuration = data.aws_prometheus_default_scraper_configuration.this.configuration
+  scrape_configuration = data.aws_prometheus_default_scraper_configuration.this[0].configuration
 
   source {
     eks {
@@ -51,7 +59,7 @@ resource "aws_prometheus_scraper" "eks" {
 
   destination {
     amp {
-      workspace_arn = aws_prometheus_workspace.main.arn
+      workspace_arn = aws_prometheus_workspace.main[0].arn
     }
   }
 }
@@ -362,6 +370,21 @@ resource "aws_budgets_budget" "monthly" {
   limit_amount = tostring(var.monthly_budget_usd)
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
+
+  # Track usage before credits. With the default (credits subtracted) an account living on credits
+  # always shows $0 and the alerts never fire, even as the credit balance runs out.
+  cost_types {
+    include_credit = false
+    include_refund = false
+  }
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 50
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "ACTUAL"
+    subscriber_email_addresses = [var.alarm_email]
+  }
 
   notification {
     comparison_operator        = "GREATER_THAN"

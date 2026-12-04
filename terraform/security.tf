@@ -82,9 +82,28 @@ resource "aws_config_configuration_recorder" "main" {
   name     = local.name
   role_arn = aws_iam_role.config[0].arn
 
+  # All types, or only those the managed rules below evaluate. Each recorded change is billed and pod
+  # ENIs churn constantly on EKS, so the lean profile records the rule targets only.
   recording_group {
-    all_supported                 = true
-    include_global_resource_types = true
+    all_supported                 = var.config_record_all_resources
+    include_global_resource_types = var.config_record_all_resources
+    resource_types = var.config_record_all_resources ? null : [
+      "AWS::EKS::Cluster",
+      "AWS::S3::Bucket",
+      "AWS::RDS::DBCluster",
+      "AWS::RDS::DBInstance",
+      "AWS::EC2::VPC",
+      "AWS::EC2::SecurityGroup",
+      "AWS::CloudTrail::Trail",
+      "AWS::KMS::Key",
+    ]
+
+    dynamic "recording_strategy" {
+      for_each = var.config_record_all_resources ? [] : [1]
+      content {
+        use_only = "INCLUSION_BY_RESOURCE_TYPES"
+      }
+    }
   }
 }
 

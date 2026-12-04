@@ -72,52 +72,57 @@ module "eks" {
     }
   }
 
-  eks_managed_node_groups = {
+  eks_managed_node_groups = merge(
     # Cluster add-ons and controllers. Tainted so application pods stay on the apps group.
-    system = {
-      ami_type       = "AL2023_x86_64_STANDARD"
-      instance_types = [var.system_node_instance_type]
-      min_size       = var.system_node_scaling.min
-      desired_size   = var.system_node_scaling.desired
-      max_size       = var.system_node_scaling.max
+    var.dedicated_system_nodes ? {
+      system = {
+        ami_type       = "AL2023_x86_64_STANDARD"
+        instance_types = [var.system_node_instance_type]
+        min_size       = var.system_node_scaling.min
+        desired_size   = var.system_node_scaling.desired
+        max_size       = var.system_node_scaling.max
 
-      labels = { "swiftdrop.io/workload" = "system" }
-      taints = {
-        critical-addons = {
-          key    = "CriticalAddonsOnly"
-          value  = "true"
-          effect = "NO_SCHEDULE"
+        labels = { "swiftdrop.io/workload" = "system" }
+        taints = {
+          critical-addons = {
+            key    = "CriticalAddonsOnly"
+            value  = "true"
+            effect = "NO_SCHEDULE"
+          }
+        }
+
+        block_device_mappings = local.node_root_volume
+        metadata_options      = local.node_metadata_options
+        iam_role_additional_policies = {
+          ssm = "arn:${local.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
         }
       }
+    } : {},
+    {
+      # api-gateway and the services.
+      apps = {
+        ami_type       = "AL2023_x86_64_STANDARD"
+        instance_types = length(var.apps_node_instance_types) > 0 ? var.apps_node_instance_types : [var.apps_node_instance_type]
+        capacity_type  = var.node_capacity_type
+        min_size       = var.apps_node_scaling.min
+        desired_size   = var.apps_node_scaling.desired
+        max_size       = var.apps_node_scaling.max
 
-      block_device_mappings = local.node_root_volume
-      metadata_options      = local.node_metadata_options
-      iam_role_additional_policies = {
-        ssm = "arn:${local.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+        # Without a dedicated system group this group also carries the add-ons (label "system", untainted).
+        labels = { "swiftdrop.io/workload" = var.dedicated_system_nodes ? "apps" : "system" }
+
+        update_config = {
+          max_unavailable = 1
+        }
+
+        block_device_mappings = local.node_root_volume
+        metadata_options      = local.node_metadata_options
+        iam_role_additional_policies = {
+          ssm = "arn:${local.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+        }
       }
-    }
-
-    # api-gateway and the services.
-    apps = {
-      ami_type       = "AL2023_x86_64_STANDARD"
-      instance_types = [var.apps_node_instance_type]
-      min_size       = var.apps_node_scaling.min
-      desired_size   = var.apps_node_scaling.desired
-      max_size       = var.apps_node_scaling.max
-
-      labels = { "swiftdrop.io/workload" = "apps" }
-
-      update_config = {
-        max_unavailable = 1
-      }
-
-      block_device_mappings = local.node_root_volume
-      metadata_options      = local.node_metadata_options
-      iam_role_additional_policies = {
-        ssm = "arn:${local.partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
-      }
-    }
-  }
+    },
+  )
 
   # Node-to-node traffic (pod east-west) is allowed by the module's node security group rules. The
   # node security group keeps the module's kubernetes.io/cluster/<name> tag: the Load Balancer

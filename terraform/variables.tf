@@ -119,6 +119,29 @@ variable "enable_interface_endpoints" {
   default     = true
 }
 
+variable "dedicated_system_nodes" {
+  description = "true: a separate, tainted node group for cluster add-ons and controllers. false: one node group runs everything (fewer nodes)."
+  type        = bool
+  default     = true
+}
+
+variable "node_capacity_type" {
+  description = "ON_DEMAND or SPOT for the apps node group. SPOT is about 60% cheaper; a node can be reclaimed with 2 minutes' notice."
+  type        = string
+  default     = "ON_DEMAND"
+
+  validation {
+    condition     = contains(["ON_DEMAND", "SPOT"], var.node_capacity_type)
+    error_message = "node_capacity_type must be ON_DEMAND or SPOT."
+  }
+}
+
+variable "apps_node_instance_types" {
+  description = "Instance types for the apps node group. Empty uses apps_node_instance_type; list several similar types for SPOT so capacity can be found."
+  type        = list(string)
+  default     = []
+}
+
 variable "aurora_instance_class" {
   type    = string
   default = "db.r6g.large"
@@ -280,6 +303,18 @@ variable "enable_security_hub" {
 
 variable "enable_aws_config" {
   description = "AWS Config recorder and the EKS/S3/RDS managed rules. Only one recorder may exist per region."
+  type        = bool
+  default     = true
+}
+
+variable "enable_managed_prometheus" {
+  description = "Amazon Managed Service for Prometheus workspace and agentless scraper. Container Insights still covers the cluster when off."
+  type        = bool
+  default     = true
+}
+
+variable "config_record_all_resources" {
+  description = "true: AWS Config records every supported resource type. false: only the types the managed rules evaluate (each recorded change is billed; pod ENI churn adds up)."
   type        = bool
   default     = true
 }

@@ -73,7 +73,7 @@ output "infra_plan_role_arn" {
 }
 
 output "prometheus_workspace_endpoint" {
-  value = aws_prometheus_workspace.main.prometheus_endpoint
+  value = var.enable_managed_prometheus ? aws_prometheus_workspace.main[0].prometheus_endpoint : ""
 }
 
 output "grafana_url" {
@@ -90,22 +90,29 @@ locals {
 
 # Written to helm/platform/values-generated.yaml by scripts/render-values.sh.
 output "helm_platform_values" {
-  value = yamlencode({
-    aws-load-balancer-controller = {
-      clusterName = module.eks.cluster_name
-      region      = local.region
-      vpcId       = module.vpc.vpc_id
-    }
-    external-dns = {
-      domainFilters = [var.hosted_zone_name]
-      txtOwnerId    = module.eks.cluster_name
-      env           = [{ name = "AWS_DEFAULT_REGION", value = local.region }]
-    }
-    cluster-autoscaler = {
-      autoDiscovery = { clusterName = module.eks.cluster_name }
-      awsRegion     = local.region
-    }
-  })
+  value = yamlencode(merge(
+    {
+      aws-load-balancer-controller = {
+        clusterName = module.eks.cluster_name
+        region      = local.region
+        vpcId       = module.vpc.vpc_id
+      }
+      external-dns = {
+        domainFilters = [var.hosted_zone_name]
+        txtOwnerId    = module.eks.cluster_name
+        env           = [{ name = "AWS_DEFAULT_REGION", value = local.region }]
+      }
+      cluster-autoscaler = {
+        autoDiscovery = { clusterName = module.eks.cluster_name }
+        awsRegion     = local.region
+      }
+    },
+    {
+      prometheusScraper = { enabled = var.enable_managed_prometheus }
+    },
+    # One shared node group (dedicated_system_nodes = false) carries no taint, and its label is
+    # "system", so the chart's nodeSelector still matches; the tolerations are simply unused.
+  ))
 }
 
 # Written to helm/swiftdrop/values-generated.yaml by scripts/render-values.sh.

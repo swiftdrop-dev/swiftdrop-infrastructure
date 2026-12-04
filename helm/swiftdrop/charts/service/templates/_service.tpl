@@ -253,6 +253,10 @@ spec:
     - name: http
       port: {{ $svc.port }}
       targetPort: http
+{{- /* A PodDisruptionBudget only when at least two replicas run: with one replica, minAvailable: 1
+       would block every node drain (upgrades, autoscaler scale-down, Spot rebalancing). */}}
+{{- $minPods := ternary ($svc.autoscaling.minReplicas | default 2) ($svc.replicas | default $g.replicas) $svc.autoscaling.enabled | int }}
+{{- if ge $minPods 2 }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -265,6 +269,7 @@ spec:
   selector:
     matchLabels:
       {{- include "service.selectorLabels" $ctx | nindent 6 }}
+{{- end }}
 {{- if $svc.autoscaling.enabled }}
 ---
 apiVersion: autoscaling/v2
