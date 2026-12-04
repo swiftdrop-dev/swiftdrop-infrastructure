@@ -2,6 +2,7 @@
 # because they are account-wide and may already be managed by an organization).
 
 resource "aws_cloudtrail" "main" {
+  #checkov:skip=CKV_AWS_67:Single-Region by design: the Free account plan rejects multi-Region trails and the SCP denies other Regions; global events are recorded
   name           = local.name
   s3_bucket_name = aws_s3_bucket.logs.id
   s3_key_prefix  = "cloudtrail"

@@ -124,12 +124,12 @@ data "aws_iam_policy_document" "ci_runner" {
     resources = [aws_codeconnections_connection.github[0].arn]
   }
 
-  # CodeBuild creates the build ENI in the private subnets (documented VPC permissions).
+  # CodeBuild creates the build ENI in the private subnets (documented VPC permissions). Describe
+  # calls cannot be scoped; creating and deleting ENIs is limited to this account's private
+  # subnets and the runner security group.
   statement {
     sid = "VpcDescribe"
     actions = [
-      "ec2:CreateNetworkInterface",
-      "ec2:DeleteNetworkInterface",
       "ec2:DescribeDhcpOptions",
       "ec2:DescribeNetworkInterfaces",
       "ec2:DescribeSecurityGroups",
@@ -137,6 +137,16 @@ data "aws_iam_policy_document" "ci_runner" {
       "ec2:DescribeVpcs",
     ]
     resources = ["*"]
+  }
+
+  statement {
+    sid     = "VpcEniManage"
+    actions = ["ec2:CreateNetworkInterface", "ec2:DeleteNetworkInterface"]
+    resources = concat(
+      ["arn:${local.partition}:ec2:${local.region}:${local.account_id}:network-interface/*"],
+      [for id in module.vpc.private_subnets : "arn:${local.partition}:ec2:${local.region}:${local.account_id}:subnet/${id}"],
+      [aws_security_group.ci_runner[0].arn],
+    )
   }
 
   statement {
