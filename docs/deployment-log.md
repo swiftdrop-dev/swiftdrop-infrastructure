@@ -70,3 +70,6 @@ Notes:
 | 18 | GitHub | merged infra #1, backend #31 (retargeted to main), frontend #18 (retargeted to main) | main has the pipelines; no deploy ran (no repository variables yet) | `git revert -m 1 <merge commit>` |
 
 App: http://swiftdrop-prod-791731269.ap-southeast-2.elb.amazonaws.com (plain HTTP until CloudFront is enabled).
+| 19 | swiftdrop-backend | PR #40 `dev → main` (Gemini timeouts, webhook DB default), CI 27/27 green | merged `6ae1a45` | `git revert -m 1 6ae1a45` |
+| 20 | ECR | backend `6ae1a45d552b`, frontend `7a331135a794` (frontend PR #23: nginx 1.29-alpine, fixes 3 critical CVEs) | pushed | images are immutable |
+| 21 | cluster | `helm upgrade --atomic` to backend main | FAILED: parcel-service `missing table [customer_parcel_history]` (no migration for the new `customer_parcels` entity); automatically rolled back to revision 5 (`9b54b95da36c`), app verified healthy | n/a (rolled back) |
