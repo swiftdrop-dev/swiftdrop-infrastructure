@@ -24,3 +24,16 @@ No AWS resources or GitHub settings were changed. Git only.
 | 5 | swiftdrop-backend | `gh pr create --draft` → `fix/swiftdrop-production-hardening` | PR #31 | `gh pr close 31` |
 | 6 | swiftdrop-frontend | `git switch -c ci/aws-pipelines` (from `fix/swiftdrop-production-hardening`), commits, `git push -u` | new remote branch | `git push origin --delete ci/aws-pipelines` |
 | 7 | swiftdrop-frontend | `gh pr create --draft` → `fix/swiftdrop-production-hardening` | PR #18 | `gh pr close 18` |
+
+## 2026-12-04: Phase 2, provisioning (in progress)
+
+Decisions (operator): upgrade the account from the Free plan to the Paid plan (operator action in the
+console), lean sizing (`high_availability = false`), CodeBuild-hosted runner in the VPC for the
+backend deploy job, vCPU quota request to 32.
+
+| # | Target | Command | Result | Undo |
+|---|--------|---------|--------|------|
+| 1 | AWS Service Quotas | `aws service-quotas request-service-quota-increase --service-code ec2 --quota-code L-1216C47A --desired-value 32` | request `f92453f452d94513a518f382c72f462c3srwFTnq`, PENDING | none needed (a higher quota costs nothing); cannot be withdrawn once approved |
+| 2 | swiftdrop-infrastructure | commits on `feature/aws-infrastructure`: lean profile, single-Region CloudTrail, CodeBuild runner; `git push` | PR #1 updated | `git revert` |
+| 3 | swiftdrop-backend | commit on `ci/aws-pipelines`: deploy job on the CodeBuild runner; `git push` | PR #31 updated | `git revert` |
+| 4 | bootstrap | `terraform plan` (preview, hosted zone off) | 10 to add, 0 change, 0 destroy; nothing applied | n/a |
