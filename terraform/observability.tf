@@ -211,11 +211,12 @@ resource "aws_cloudwatch_metric_alarm" "mq_memory" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "aurora_cpu" {
-  alarm_name          = "${local.name}-aurora-cpu"
-  alarm_description   = "Aurora CPU above 80% for 10 minutes."
-  namespace           = "AWS/RDS"
-  metric_name         = "CPUUtilization"
-  dimensions          = { DBClusterIdentifier = module.aurora.cluster_id }
+  alarm_name        = "${local.name}-aurora-cpu"
+  alarm_description = "Aurora CPU above 80% for 10 minutes."
+  namespace         = "AWS/RDS"
+  metric_name       = "CPUUtilization"
+  dimensions = (var.database_mode == "aurora" ? { DBClusterIdentifier = module.aurora[0].cluster_id }
+  : { DBInstanceIdentifier = aws_db_instance.postgres[0].identifier })
   statistic           = "Average"
   period              = 300
   evaluation_periods  = 2
@@ -227,17 +228,19 @@ resource "aws_cloudwatch_metric_alarm" "aurora_cpu" {
 }
 
 resource "aws_cloudwatch_metric_alarm" "aurora_freeable_memory" {
-  for_each = module.aurora.cluster_instances
+  for_each = (var.database_mode == "aurora" ? { for k, v in module.aurora[0].cluster_instances : k => v.identifier }
+  : { one = aws_db_instance.postgres[0].identifier })
 
-  alarm_name          = "${local.name}-aurora-memory-${each.key}"
-  alarm_description   = "Aurora instance ${each.value.identifier} has less than 1 GiB of freeable memory."
-  namespace           = "AWS/RDS"
-  metric_name         = "FreeableMemory"
-  dimensions          = { DBInstanceIdentifier = each.value.identifier }
-  statistic           = "Minimum"
-  period              = 300
-  evaluation_periods  = 2
-  threshold           = 1073741824
+  alarm_name         = "${local.name}-aurora-memory-${each.key}"
+  alarm_description  = "Database instance ${each.value} is low on freeable memory."
+  namespace          = "AWS/RDS"
+  metric_name        = "FreeableMemory"
+  dimensions         = { DBInstanceIdentifier = each.value }
+  statistic          = "Minimum"
+  period             = 300
+  evaluation_periods = 2
+  # 1 GiB on Aurora; 100 MiB on the 1 GiB Free plan instance.
+  threshold           = var.database_mode == "aurora" ? 1073741824 : 104857600
   comparison_operator = "LessThanThreshold"
   treat_missing_data  = "notBreaching"
   alarm_actions       = local.alarm_actions
@@ -246,13 +249,13 @@ resource "aws_cloudwatch_metric_alarm" "aurora_freeable_memory" {
 
 resource "aws_cloudwatch_metric_alarm" "aurora_replica_lag" {
   # Only meaningful with a reader (high_availability).
-  count = var.high_availability ? 1 : 0
+  count = var.high_availability && var.database_mode == "aurora" ? 1 : 0
 
   alarm_name          = "${local.name}-aurora-replica-lag"
   alarm_description   = "Aurora reader is more than 1 second behind the writer."
   namespace           = "AWS/RDS"
   metric_name         = "AuroraReplicaLagMaximum"
-  dimensions          = { DBClusterIdentifier = module.aurora.cluster_id }
+  dimensions          = { DBClusterIdentifier = module.aurora[0].cluster_id }
   statistic           = "Maximum"
   period              = 60
   evaluation_periods  = 5

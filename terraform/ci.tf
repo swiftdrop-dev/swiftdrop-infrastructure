@@ -113,10 +113,13 @@ data "aws_iam_policy_document" "ci_deploy" {
     resources = [aws_ssm_parameter.helm_swiftdrop_values.arn]
   }
 
-  statement {
-    sid       = "InvalidateCdn"
-    actions   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
-    resources = [aws_cloudfront_distribution.app.arn]
+  dynamic "statement" {
+    for_each = var.enable_cloudfront ? [1] : []
+    content {
+      sid       = "InvalidateCdn"
+      actions   = ["cloudfront:CreateInvalidation", "cloudfront:GetInvalidation"]
+      resources = aws_cloudfront_distribution.app[*].arn
+    }
   }
 }
 

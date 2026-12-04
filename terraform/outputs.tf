@@ -11,12 +11,12 @@ output "kubeconfig_command" {
 }
 
 output "app_url" {
-  value = "https://${local.app_host}"
+  value = "${local.app_scheme}://${local.app_host}"
 }
 
 output "api_url" {
   description = "Base URL of the API (paths are /api/v1/...). Without a custom domain it is the app URL: the API is only reachable through CloudFront."
-  value       = var.use_custom_domain ? "https://${local.api_host}" : "https://${local.app_host}"
+  value       = var.use_custom_domain ? "https://${local.api_host}" : "${local.app_scheme}://${local.app_host}"
 }
 
 output "ecr_registry" {
@@ -32,7 +32,8 @@ output "frontend_bucket" {
 }
 
 output "cloudfront_distribution_id" {
-  value = aws_cloudfront_distribution.app.id
+  description = "Empty without CloudFront (enable_cloudfront = false)."
+  value       = try(aws_cloudfront_distribution.app[0].id, "")
 }
 
 output "pod_bucket" {
@@ -40,15 +41,15 @@ output "pod_bucket" {
 }
 
 output "aurora_writer_endpoint" {
-  value = module.aurora.cluster_endpoint
+  value = local.db_writer_endpoint
 }
 
 output "aurora_reader_endpoint" {
-  value = module.aurora.cluster_reader_endpoint
+  value = local.db_reader_endpoint
 }
 
 output "aurora_master_secret_arn" {
-  value = module.aurora.cluster_master_user_secret[0].secret_arn
+  value = local.db_master_secret_arn
 }
 
 output "mq_amqps_endpoint" {

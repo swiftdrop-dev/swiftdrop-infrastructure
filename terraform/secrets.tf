@@ -40,7 +40,7 @@ resource "aws_secretsmanager_secret_version" "db" {
   secret_string = jsonencode({
     username = local.service_user[each.key]
     password = random_password.db[each.key].result
-    host     = module.aurora.cluster_endpoint
+    host     = local.db_writer_endpoint
     port     = 5432
     dbname   = each.value.database
   })

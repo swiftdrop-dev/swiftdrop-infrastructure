@@ -28,10 +28,17 @@ locals {
   # is no public API host (the API is only reachable through CloudFront /api/*).
   domain_app_host = "${var.app_subdomain}.${var.hosted_zone_name}"
   domain_api_host = "${var.api_subdomain}.${var.hosted_zone_name}"
-  app_host        = var.use_custom_domain ? local.domain_app_host : aws_cloudfront_distribution.app.domain_name
-  api_host        = var.use_custom_domain ? local.domain_api_host : ""
+  app_host = (var.use_custom_domain ? local.domain_app_host
+    : var.enable_cloudfront ? aws_cloudfront_distribution.app[0].domain_name
+  : length(data.aws_lb.api) > 0 ? data.aws_lb.api[0].dns_name : "")
+  api_host = var.use_custom_domain ? local.domain_api_host : ""
+  # Without CloudFront and a domain there is no certificate: the ALB serves plain HTTP (stopgap).
+  app_scheme = var.use_custom_domain || var.enable_cloudfront ? "https" : "http"
   # Without a domain the API origin exists only after the Ingress created the ALB (api_origin_ready).
   api_origin_enabled = var.use_custom_domain || var.api_origin_ready
+  # ALB placement: public subnets when internet-facing, the app subnets when internal.
+  alb_internal     = !var.use_custom_domain && var.enable_cloudfront
+  alb_source_cidrs = local.alb_internal ? local.app_subnets : local.public_subnets
 
   namespace = "swiftdrop"
   # Kubernetes group of the CI deploy role (eks.tf access entry, bound in helm/platform ci-rbac.yaml).

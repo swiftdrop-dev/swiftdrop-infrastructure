@@ -55,18 +55,21 @@ resource "aws_cloudfront_origin_access_control" "frontend" {
 data "aws_iam_policy_document" "frontend_bucket" {
   source_policy_documents = [data.aws_iam_policy_document.tls_only["frontend"].json]
 
-  statement {
-    sid       = "CloudFrontRead"
-    actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.frontend.arn}/*"]
-    principals {
-      type        = "Service"
-      identifiers = ["cloudfront.amazonaws.com"]
-    }
-    condition {
-      test     = "StringEquals"
-      variable = "AWS:SourceArn"
-      values   = [aws_cloudfront_distribution.app.arn]
+  dynamic "statement" {
+    for_each = var.enable_cloudfront ? [1] : []
+    content {
+      sid       = "CloudFrontRead"
+      actions   = ["s3:GetObject"]
+      resources = ["${aws_s3_bucket.frontend.arn}/*"]
+      principals {
+        type        = "Service"
+        identifiers = ["cloudfront.amazonaws.com"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "AWS:SourceArn"
+        values   = aws_cloudfront_distribution.app[*].arn
+      }
     }
   }
 }
@@ -99,11 +102,12 @@ locals {
 # the ALB admits only the VPC CIDR (Ingress inbound-cidrs).
 data "aws_lb" "api" {
   count = !var.use_custom_domain && var.api_origin_ready ? 1 : 0
-  name  = var.alb_name
+
+  name = var.alb_name
 }
 
 resource "aws_cloudfront_vpc_origin" "api" {
-  count = !var.use_custom_domain && var.api_origin_ready ? 1 : 0
+  count = !var.use_custom_domain && var.api_origin_ready && var.enable_cloudfront ? 1 : 0
 
   vpc_origin_endpoint_config {
     name                   = "${local.name}-api"
@@ -144,6 +148,8 @@ resource "aws_cloudfront_function" "spa_routing" {
 }
 
 resource "aws_cloudfront_distribution" "app" {
+  count = var.enable_cloudfront ? 1 : 0
+
   #checkov:skip=CKV2_AWS_32:SecurityHeadersPolicy is attached through local.response_headers_security_policy
   #checkov:skip=CKV2_AWS_47:KnownBadInputs (Log4j) is in the web ACL rule list, which checkov cannot resolve
   #checkov:skip=CKV_AWS_310:Single-region demo: one S3 origin, no failover origin

@@ -17,6 +17,8 @@ locals {
 }
 
 resource "aws_rds_cluster_parameter_group" "aurora" {
+  count = var.database_mode == "aurora" ? 1 : 0
+
   name        = "${local.name}-aurora-pg${local.aurora_major}"
   family      = "aurora-postgresql${local.aurora_major}"
   description = "SwiftDrop Aurora PostgreSQL ${local.aurora_major}: TLS only, connection and slow-query logging"
@@ -37,6 +39,7 @@ resource "aws_rds_cluster_parameter_group" "aurora" {
 }
 
 module "aurora" {
+  count   = var.database_mode == "aurora" ? 1 : 0
   source  = "terraform-aws-modules/rds-aurora/aws"
   version = "9.16.1"
 
@@ -63,7 +66,7 @@ module "aurora" {
   storage_encrypted = true
   kms_key_id        = aws_kms_key.main.arn
 
-  db_cluster_parameter_group_name   = aws_rds_cluster_parameter_group.aurora.name
+  db_cluster_parameter_group_name   = aws_rds_cluster_parameter_group.aurora[0].name
   create_db_cluster_parameter_group = false
 
   backup_retention_period = 7

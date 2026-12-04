@@ -21,11 +21,14 @@ metadata:
     alb.ingress.kubernetes.io/certificate-arn: {{ $g.ingress.certificateArn | quote }}
     alb.ingress.kubernetes.io/ssl-policy: {{ $g.ingress.sslPolicy | quote }}
     {{- else }}
-    {{- if ne ($g.ingress.scheme | default "internet-facing") "internal" }}
-    {{- fail "an ALB without a certificate must be internal (global.ingress.scheme: internal)" }}
+    {{- $internal := eq ($g.ingress.scheme | default "internet-facing") "internal" }}
+    {{- if not (or $internal $g.ingress.allowPlainHttp) }}
+    {{- fail "an ALB without a certificate must be internal (global.ingress.scheme: internal) or explicitly allowPlainHttp" }}
     {{- end }}
     alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80}]'
+    {{- if $internal }}
     alb.ingress.kubernetes.io/inbound-cidrs: {{ required "global.vpcCidr is required" $g.vpcCidr | quote }}
+    {{- end }}
     {{- end }}
     alb.ingress.kubernetes.io/wafv2-acl-arn: {{ required "global.ingress.wafAclArn is required" $g.ingress.wafAclArn | quote }}
     alb.ingress.kubernetes.io/healthcheck-path: /actuator/health/readiness
@@ -46,6 +49,22 @@ spec:
       {{- end }}
       http:
         paths:
+          {{- if and .Values.frontend.enabled .Values.frontend.ingress }}
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  name: http
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  name: http
+          {{- else }}
           - path: /
             pathType: Prefix
             backend:
@@ -53,3 +72,4 @@ spec:
                 name: api-gateway
                 port:
                   name: http
+          {{- end }}

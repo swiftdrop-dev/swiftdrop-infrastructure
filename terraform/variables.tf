@@ -41,8 +41,25 @@ variable "use_custom_domain" {
   default     = true
 }
 
+variable "enable_cloudfront" {
+  description = <<-EOT
+    CloudFront in front of the app. New AWS accounts may be refused CloudFront ("Your account must be
+    verified before you can add new CloudFront resources") until AWS Support verifies them. Without
+    CloudFront and without a custom domain, the ALB is internet-facing on plain HTTP at its AWS DNS
+    name and also serves the SPA from the in-cluster frontend image: a stopgap, because no TLS
+    certificate can be issued for an amazonaws.com name. Set back to true once verified.
+  EOT
+  type        = bool
+  default     = true
+
+  validation {
+    condition     = var.enable_cloudfront || !var.use_custom_domain
+    error_message = "A custom domain is served through CloudFront: enable_cloudfront must be true when use_custom_domain is true."
+  }
+}
+
 variable "api_origin_ready" {
-  description = "Without a custom domain: set to true once the Ingress has created the internal ALB, to add the CloudFront VPC origin and the /api/* route (second apply)."
+  description = "Without a custom domain: set to true once the Ingress has created the ALB (second apply). Adds the CloudFront VPC origin and /api/* route, or without CloudFront uses the ALB DNS name as the app host."
   type        = bool
   default     = false
 }
@@ -163,6 +180,41 @@ variable "apps_node_instance_types" {
   description = "Instance types for the apps node group. Empty uses apps_node_instance_type; list several similar types for SPOT so capacity can be found."
   type        = list(string)
   default     = []
+}
+
+variable "database_mode" {
+  description = <<-EOT
+    aurora: Aurora PostgreSQL cluster (the production design).
+    rds: one RDS for PostgreSQL instance. For the AWS Free plan, which only allows Aurora "express
+    configuration" (IAM-token login only, which the services do not support) and Free Tier
+    eligible RDS classes (db.t4g.micro). Same private subnets, KMS encryption, TLS-only access,
+    RDS-managed master secret and per-service roles.
+  EOT
+  type        = string
+  default     = "aurora"
+
+  validation {
+    condition     = contains(["aurora", "rds"], var.database_mode)
+    error_message = "database_mode must be aurora or rds."
+  }
+}
+
+variable "rds_instance_class" {
+  description = "RDS for PostgreSQL instance class (database_mode = rds)."
+  type        = string
+  default     = "db.t4g.micro"
+}
+
+variable "rds_engine_version" {
+  description = "RDS for PostgreSQL version (database_mode = rds). 18.x matches the Neon source."
+  type        = string
+  default     = "18.7"
+}
+
+variable "rds_backup_retention_days" {
+  description = "Automated backup retention for RDS (database_mode = rds). The Free plan caps it."
+  type        = number
+  default     = 1
 }
 
 variable "aurora_instance_class" {

@@ -3,25 +3,28 @@
 locals {
   helm_swiftdrop_values = yamlencode(merge({
     global = {
-      registry = "${local.account_id}.dkr.ecr.${local.region}.amazonaws.com/${var.project}"
-      region   = local.region
-      appHost  = local.app_host
-      apiHost  = local.api_host
-      vpcCidr  = var.vpc_cidr
+      registry  = "${local.account_id}.dkr.ecr.${local.region}.amazonaws.com/${var.project}"
+      region    = local.region
+      appHost   = local.app_host
+      appScheme = local.app_scheme
+      apiHost   = local.api_host
+      vpcCidr   = var.vpc_cidr
       # ALB subnets: the only sources allowed to reach api-gateway from outside the namespace.
       publicSubnetCidrs = module.vpc.public_subnets_cidr_blocks
       ingress = {
         certificateArn   = var.use_custom_domain ? aws_acm_certificate_validation.api[0].certificate_arn : ""
-        scheme           = var.use_custom_domain ? "internet-facing" : "internal"
+        scheme           = local.alb_internal ? "internal" : "internet-facing"
+        allowPlainHttp   = !var.use_custom_domain && !var.enable_cloudfront
+        sourceCidrs      = local.alb_source_cidrs
         wafAclArn        = aws_wafv2_web_acl.alb.arn
         loadBalancerName = var.alb_name
         accessLogsBucket = aws_s3_bucket.logs.id
       }
       database = {
-        host             = module.aurora.cluster_endpoint
-        readerHost       = module.aurora.cluster_reader_endpoint
+        host             = local.db_writer_endpoint
+        readerHost       = local.db_reader_endpoint
         port             = 5432
-        masterSecretName = module.aurora.cluster_master_user_secret[0].secret_arn
+        masterSecretName = local.db_master_secret_arn
       }
       rabbitmq = {
         host          = local.mq_host
@@ -34,7 +37,12 @@ locals {
       }
       podBucket = aws_s3_bucket.pod.id
     }
-  }, local.helm_swiftdrop_sizing))
+  }, local.helm_swiftdrop_sizing, local.helm_swiftdrop_frontend))
+
+  # Without CloudFront the ALB also serves the SPA, from the in-cluster frontend image.
+  helm_swiftdrop_frontend = jsondecode(var.enable_cloudfront ? "{}" : jsonencode({
+    frontend = { enabled = true, ingress = true }
+  }))
 
   # Lean profile: one replica per service except api-gateway and parcel-service, which keep two (their
   # PodDisruptionBudgets keep them answering while a pod is replaced): 12 JVMs instead of 20, sized

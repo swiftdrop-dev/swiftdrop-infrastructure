@@ -320,7 +320,7 @@ spec:
           protocol: TCP
     {{- if $svc.ingress }}
     - from:
-        {{- range $g.publicSubnetCidrs }}
+        {{- range ($g.ingress.sourceCidrs | default $g.publicSubnetCidrs) }}
         - ipBlock:
             cidr: {{ . }}
         {{- end }}

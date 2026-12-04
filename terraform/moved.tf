@@ -48,3 +48,13 @@ moved {
   from = module.external_dns_pod_identity
   to   = module.external_dns_pod_identity[0]
 }
+
+moved {
+  from = module.aurora
+  to   = module.aurora[0]
+}
+
+moved {
+  from = aws_rds_cluster_parameter_group.aurora
+  to   = aws_rds_cluster_parameter_group.aurora[0]
+}

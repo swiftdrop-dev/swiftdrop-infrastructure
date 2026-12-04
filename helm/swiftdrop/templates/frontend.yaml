@@ -1,7 +1,8 @@
 {{- if .Values.frontend.enabled }}
-{{- $tag := required "global.imageTag is required" .Values.global.imageTag }}
+{{- $tag := required "global.imageTag or frontend.imageTag is required" (.Values.frontend.imageTag | default .Values.global.imageTag) }}
 # Optional: the SPA served in-cluster by the frontend image's nginx (it proxies /api/v1 to
-# api-gateway). Production traffic uses S3 + CloudFront; reach this with kubectl port-forward.
+# api-gateway). Production traffic uses S3 + CloudFront. With frontend.ingress the ALB routes / here
+# (deployments without CloudFront); otherwise reach it with kubectl port-forward.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -94,4 +95,15 @@ spec:
       ports:
         - port: {{ .Values.frontend.port }}
           protocol: TCP
+    {{- if .Values.frontend.ingress }}
+    # The ALB (IP targets) from its subnets.
+    - from:
+        {{- range (.Values.global.ingress.sourceCidrs | default .Values.global.publicSubnetCidrs) }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
+        - port: {{ .Values.frontend.port }}
+          protocol: TCP
+    {{- end }}
 {{- end }}

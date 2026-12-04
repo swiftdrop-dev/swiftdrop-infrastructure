@@ -84,7 +84,7 @@ module "external_secrets_pod_identity" {
 data "aws_iam_policy_document" "read_aurora_master_secret" {
   statement {
     actions   = ["secretsmanager:GetSecretValue", "secretsmanager:DescribeSecret"]
-    resources = [module.aurora.cluster_master_user_secret[0].secret_arn]
+    resources = [local.db_master_secret_arn]
   }
   statement {
     actions   = ["kms:Decrypt"]
