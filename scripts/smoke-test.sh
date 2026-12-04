@@ -31,9 +31,13 @@ status() { curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$@"; }
 ctype() { curl -sS -o /dev/null -w '%{content_type}' --max-time 15 "$@"; }
 
 log "Frontend ($app)"
-check "SPA index over HTTPS" test "$(status "$app/")" = 200
+check "SPA index served" test "$(status "$app/")" = 200
 check "client-side route served index.html" bash -c "[[ \"$(ctype "$app/parcels/does-not-exist")\" == text/html* ]]"
-check "HTTP redirects to HTTPS" test "$(status "${app/https:/http:}/")" = 301
+if [[ "$app" == https://* ]]; then
+  check "HTTP redirects to HTTPS" test "$(status "${app/https:/http:}/")" = 301
+else
+  warn "app is served over plain HTTP (no CloudFront and no domain): TLS checks skipped"
+fi
 
 log "API through CloudFront and directly"
 bases=("$app")
