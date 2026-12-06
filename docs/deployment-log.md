@@ -124,3 +124,10 @@ Running now: Helm **revision 10**, backend `122478970948`, frontend `bdead041aa6
 5. Verify: smoke test, then E2E with `E2E_TARGET=aws` using new `qa2.*` accounts created through port-forward
    (`--grep-invert D13` unless no courier is on duty), and the operator's manual delivery with an emailed OTP.
 6. After the release: CloudWatch cost cuts (INFO logs, 3–7 day retention), plan first; scale-down/up commands.
+
+| # | Target | Action | Result | Undo |
+|---|--------|--------|--------|------|
+| 41 | SES | `terraform apply -target=aws_sesv2_email_identity.sender`: sender identity (email address, `ses_sender_email` in tfvars) | verified 13:03 UTC | `terraform destroy -target` |
+| 42 | SES | `terraform apply -target=aws_sesv2_email_identity.sandbox_recipient`: one demo inbox identity (all demo recipients use it) | verified 13:06 UTC | `terraform destroy -target` |
+| 43 | SES | one OTP-style test email, sender → demo inbox (`aws sesv2 send-email`) | sent 13:06:31 UTC; arrival to be confirmed by the operator | n/a |
+| 44 | read-only | step 5 combined `terraform plan` + Helm render diff | 4 add, 4 change, 0 destroy; awaiting approval | n/a |
