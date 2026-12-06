@@ -59,7 +59,8 @@ global:
     host: ""
     port: 6379
 
-  podBucket: ""
+  podBucket: ""         # required: proof-of-delivery photos (the chart does not render without it)
+  emailDomain: ""       # SES identity domain; parcel-service emails delivery codes from no-reply@<emailDomain>
 
   # Node label value (swiftdrop.io/workload) the application pods select: "apps" with a dedicated
   # system node group, "system" when one shared node group runs everything.
@@ -74,7 +75,6 @@ shared:
   CORS_ALLOWED_ORIGINS: '{{ .Values.global.appScheme | default "https" }}://{{ .Values.global.appHost }}'
   CORS_ALLOW_LOCALHOST: "false"
   GOOGLE_VERIFY_ONLINE: "true"
-  PARCEL_OTP_LOCAL_DELIVERY_ENABLED: "false"
   MERCHANT_WEBHOOK_ALLOW_LOCALHOST: "false"
   MERCHANT_WEBHOOK_ALLOW_INSECURE_HTTP: "false"
   AWS_REGION: "{{ .Values.global.region }}"
@@ -107,12 +107,15 @@ services:
       enabled: true
     secrets:
       - { env: GEMINI_API_KEY, secret: gemini }
+      # Read token state from auth-service (revoked tokens, D25); the gateway does not start without it.
+      - { env: GATEWAY_SERVICE_TOKEN, secret: gateway-service-token }
 
   auth-service:
     port: 8081
     database: { name: auth_db, envPrefix: AUTH }
     secrets:
       - { env: GOOGLE_CLIENT_ID, secret: google-oauth }
+      - { env: GATEWAY_SERVICE_TOKEN, secret: gateway-service-token }
 
   parcel-service:
     port: 8082
@@ -121,8 +124,13 @@ services:
     autoscaling:
       enabled: true
     # Proof-of-delivery photos go to the private POD bucket (Pod Identity grants pod/* and receipts/*).
+    # Without a bucket the service would accept photos and discard them (D21), so the render fails instead.
     env:
-      DELIVERY_PHOTO_BUCKET: "{{ .Values.global.podBucket }}"
+      DELIVERY_PHOTO_BUCKET: '{{ required "global.podBucket is required: proof-of-delivery photos are stored there" .Values.global.podBucket }}'
+      # Delivery code (OTP) by email through SES (Pod Identity grants ses:SendEmail on the domain identity).
+      # Without a domain there is no identity: the sender stays "none" and OTP requests answer 503.
+      PARCEL_OTP_SENDER: '{{ if .Values.global.emailDomain }}ses{{ else }}none{{ end }}'
+      PARCEL_OTP_MAIL_FROM: '{{ if .Values.global.emailDomain }}SwiftDrop <no-reply@{{ .Values.global.emailDomain }}>{{ end }}'
       # Customer booking API: quotes from pricing-service (in-cluster), CORS for the app origin.
       PRICING_BASE_URL: "http://pricing-service:8083"
       FRONTEND_ORIGIN: '{{ .Values.global.appScheme | default "https" }}://{{ .Values.global.appHost }}'

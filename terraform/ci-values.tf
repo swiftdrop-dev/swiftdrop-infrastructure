@@ -36,6 +36,8 @@ locals {
         port = 6379
       }
       podBucket = aws_s3_bucket.pod.id
+      # The SES identity's domain; empty without a custom domain (no identity, parcel-service cannot email OTPs).
+      emailDomain = length(aws_sesv2_email_identity.domain) > 0 ? var.hosted_zone_name : ""
       # Matches the node group label in eks.tf.
       nodeWorkload = var.dedicated_system_nodes ? "apps" : "system"
     }
