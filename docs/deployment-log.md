@@ -86,3 +86,41 @@ App: http://swiftdrop-prod-791731269.ap-southeast-2.elb.amazonaws.com (plain HTT
 | 32 | swiftdrop-frontend | PR #28 `dev → main` (role selection and approval flow, chatbot update), 112 tests | merged `bdead04` | `git revert -m 1 <merge>` |
 | 33 | cluster | first upgrade used `--set global.imageTag=122478970948`: Helm parsed the all-digit tag as a number (`%!s(int64=…)`), all backend pods `InvalidImageName` | rolled back automatically to revision 7 (site stayed up) | n/a |
 | 34 | cluster | `helm upgrade --atomic --set-string` backend `122478970948` / frontend `bdead041aa63` | revision 10 deployed; 13 pods Ready, 0 restarts; smoke 9/9; customer E2E, signup roles (admin refused, courier pending), chatbot lookup verified | `helm rollback swiftdrop 7 -n swiftdrop` |
+
+## 2026-12-06: E2E-fixes release (backend #50, frontend #31), in progress
+
+Running now: Helm **revision 10**, backend `122478970948`, frontend `bdead041aa63` (old code, without the 22 E2E fixes).
+**Rollback target for this release: revision 10.** Usage cost before credits ≈ $22.81/day (≈ $0.95/h, Dec 4).
+
+| # | Target | Action | Result | Undo |
+|---|--------|--------|--------|------|
+| 35 | GitHub | merged backend #50 (`1ee6607`) and frontend #31 (`90f2519`): 22 E2E fixes, auth token-version migration shipped as **V5** | merged; CI green (24/24, e2e workflow) | `git revert -m 1 <merge>` per repo |
+| 36 | ECR | backend `1ee6607cb43e` (11 services incl. webhook-service), frontend `90f2519f6123` (built with the Google client ID), linux/amd64, built locally | pushed, all 12 tags confirmed in ECR | images are immutable |
+| 37 | read-only | `flyway_schema_history` on RDS: parcel V8 matches main (-886329188); **orphans from the Neon restore**: `parcel_db` V7 "create parcel feedback" and `auth_db` V4 "create audit logs" (both `neondb_owner`, 2026-12-03, no file in any branch). Flyway validation fails on both until repaired; merchant V1–V4 and dispatch V1–V2 match | recorded | n/a |
+| 38 | CloudFront | create-and-delete test of a disabled distribution | **refused**: "Your account must be verified before you can add new CloudFront resources"; nothing created. AWS Support case opened by the operator | n/a |
+| 39 | operator | decision: **no custom domain**; `swiftdrop.mooo.com` is not ours. Plain HTTP until CloudFront is verified (then the existing CloudFront setup, as a separate change). NLB + Let's Encrypt on sslip.io kept as a written fallback only | `hosted_zone_name = ""`, `create_hosted_zone = false` | n/a |
+| 40 | bootstrap | `terraform apply`: destroyed the Route 53 zone `swiftdrop.mooo.com` (`Z08709267SO7EG4IQPEO`, NS/SOA only) | 0 added, 0 changed, 1 destroyed; no hosted zones remain | recreate with `create_hosted_zone = true` (new name servers) |
+
+**Known limitations while on plain HTTP (ALB DNS name):**
+- Passwords travel unencrypted on the public URL. Admin and QA sign-ins happen only through `kubectl port-forward`
+  (`kubectl -n swiftdrop port-forward svc/api-gateway 18080:8080`), never on the public URL.
+- Google sign-in cannot work (Google accepts `http://` origins only for localhost). The frontend does not load Google
+  Identity Services on an insecure page and shows "Google Sign-In needs a secure (HTTPS) connection. Please use email
+  and password." With CloudFront later: add `https://<id>.cloudfront.net` as an Authorized JavaScript origin (the
+  button uses the popup flow; no redirect URI).
+
+**Pending, each needs operator approval** (infra branch `feat/e2e-fixes-release`: `ade0798`, `4b5df00`, `6810c13`,
+`e1d2f72`; runbook `docs/release-e2e-fixes.md`):
+1. SES email-address identities: the OTP sender and the demo inboxes (sandbox), addresses from the operator; each
+   must show `Verified`.
+2. Step 5: one combined `terraform plan` (gateway-service-token secret, SES identities, parcel `ses:SendEmail` on
+   them, `otpMailFrom`; expected 0 destroys; the RDS `rds.force_ssl` apply-method and alarm subscription drift also
+   appear) and a Helm diff with the new tags.
+3. Migrations: RDS snapshot `swiftdrop-pre-release-<date>` (wait until available) → `flyway repair` on `parcel_db`
+   and `auth_db` only (adds a DELETE marker for parcel V7 and auth V4; existing rows and tables untouched; rehearsed
+   locally) → migration Jobs: auth V5, parcel V9 V10, merchant V5 V6, dispatch V3 V4 V5 → check each history.
+4. Release, `helm --atomic` per stage: auth-service → frontend and the other services with api-gateway held on
+   `122478970948` → api-gateway. All pods Ready and 0 restarts after 5 minutes. On failure: `helm rollback swiftdrop 10`.
+5. Verify: smoke test, then E2E with `E2E_TARGET=aws` using new `qa2.*` accounts created through port-forward
+   (`--grep-invert D13` unless no courier is on duty), and the operator's manual delivery with an emailed OTP.
+6. After the release: CloudWatch cost cuts (INFO logs, 3–7 day retention), plan first; scale-down/up commands.

@@ -1,5 +1,10 @@
 # Release: E2E verification fixes (backend #50, frontend #31)
 
+**State (2026-12-06):** PRs merged. Images in ECR: backend `1ee6607cb43e`, frontend `90f2519f6123`. Running: Helm
+revision 10 (backend `122478970948`, frontend `bdead041aa63`), which is the **rollback target**. Route 53 zone removed;
+no custom domain; plain HTTP until CloudFront is verified. Not yet applied: SES identities, step 1 below, migrations,
+release. The deployment log (rows 35–40 and "Pending") has the decisions and limitations.
+
 Prepared, not applied. Every step below needs approval before it runs. Background and the per-service details are in
 `swiftdrop-backend/swiftdrop-e2e/docs/aws-followups.md` §8.
 
@@ -23,9 +28,8 @@ resource or ingress change.
 The gateway goes last: a new gateway calls auth-service's `/internal/users/{id}/token-state`, which an old
 auth-service does not have, and would answer 503 to signed-in users.
 
-0. **Images.** Merge frontend #31, then backend #50. Build and push both main SHAs (`scripts/build-push-images.sh`,
-   or the repos' deploy workflows once their variables exist). Note the SHA now running:
-   `helm get values swiftdrop -n swiftdrop -a -o json | jq -r .global.imageTag`.
+0. **Images.** Done: backend `1ee6607cb43e`, frontend `90f2519f6123` in ECR. Running now: `122478970948` (gateway
+   held on it in step 3).
 1. **Infra.** `terraform apply` (secret, SES identities, IAM, `otpMailFrom`), then `scripts/render-values.sh` to refresh
    `values-generated.yaml`. Wait until External Secrets has synced `gateway-service-token`.
 2. **Migrations** with the new images, after an RDS snapshot (`swiftdrop-pre-release-<date>`) and a one-time
@@ -36,15 +40,15 @@ auth-service does not have, and would answer 503 to signed-in users.
    ```bash
    helm upgrade swiftdrop helm/swiftdrop -n swiftdrop --atomic --timeout 15m \
      -f helm/swiftdrop/values-generated.yaml \
-     --set-string global.imageTag=<new backend sha> \
-     --set-string frontend.imageTag=<new frontend sha> \
-     --set-string services.api-gateway.image.tag=<sha running now>
+     --set-string global.imageTag=1ee6607cb43e \
+     --set-string frontend.imageTag=90f2519f6123 \
+     --set-string services.api-gateway.image.tag=122478970948
    ```
    The gateway pods restart (they get the new secret) but keep the old image. Check: smoke test, sign-in, a booking.
 4. **Gateway:** the same command without the `services.api-gateway.image.tag` override.
 5. **Verify:** `scripts/smoke-test.sh`; then the E2E suite against the app URL (aws-followups.md §8.6).
 
-Rollback: `helm rollback swiftdrop <revision> -n swiftdrop` per step. The migrations stay; the old images run on them.
+Rollback: `helm rollback swiftdrop 10 -n swiftdrop` (the release running before this one). The migrations stay; the old images run on them.
 
 ## Open before step 1
 
