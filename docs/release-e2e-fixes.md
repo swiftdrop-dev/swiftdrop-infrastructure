@@ -28,8 +28,10 @@ auth-service does not have, and would answer 503 to signed-in users.
    `helm get values swiftdrop -n swiftdrop -a -o json | jq -r .global.imageTag`.
 1. **Infra.** `terraform apply` (secret, SES identities, IAM, `otpMailFrom`), then `scripts/render-values.sh` to refresh
    `values-generated.yaml`. Wait until External Secrets has synced `gateway-service-token`.
-2. **Migrations** with the new images: auth-service (V4), parcel-service (V9, V10), merchant-service (V5, V6),
-   dispatch-service (V3, V4, V5). Recipe: aws-followups.md §8.1. All additive; the running images keep working.
+2. **Migrations** with the new images, after an RDS snapshot (`swiftdrop-pre-release-<date>`) and a one-time
+   `flyway repair` of `parcel_db` and `auth_db` (marks the orphan V7 and V4 from the Neon restore as deleted):
+   auth-service (V5), parcel-service (V9, V10), merchant-service (V5, V6), dispatch-service (V3, V4, V5).
+   Recipe: aws-followups.md §8.1. All additive; the running images keep working.
 3. **Everything except the gateway:**
    ```bash
    helm upgrade swiftdrop helm/swiftdrop -n swiftdrop --atomic --timeout 15m \
