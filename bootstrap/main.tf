@@ -156,10 +156,8 @@ resource "aws_dynamodb_table" "locks" {
 resource "aws_route53_zone" "public" {
   #checkov:skip=CKV2_AWS_38:DNSSEC signing needs a KMS key in us-east-1, which the organisation SCP denies
   #checkov:skip=CKV2_AWS_39:Query logging not required for the demo; CloudTrail records zone changes
+  # Off by default: there is no custom domain (deployment log, 2026-12-06). Not prevent_destroy: a zone
+  # holds only NS/SOA until the main stack adds records, and setting this false must be able to remove it.
   count = var.create_hosted_zone ? 1 : 0
   name  = var.hosted_zone_name
-
-  lifecycle {
-    prevent_destroy = true
-  }
 }
