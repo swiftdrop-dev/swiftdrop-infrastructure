@@ -3,12 +3,17 @@
 # through CloudFront and directly, WAF, and (with credentials) a real sign-in.
 #
 #   scripts/smoke-test.sh
-#   SMOKE_EMAIL=customer@demo.com SMOKE_PASSWORD=... scripts/smoke-test.sh
+#   SMOKE_EMAIL=customer@demo.com SMOKE_PASSWORD=... [SMOKE_API_URL=http://localhost:18000] scripts/smoke-test.sh
+#
+# Signed-in checks (with SMOKE_EMAIL/SMOKE_PASSWORD, a customer account): login, an authenticated GET and an
+# authenticated POST (a booking). Any non-2xx fails, and an AUTH_CHECK_UNAVAILABLE answer fails explicitly. They run
+# against SMOKE_API_URL (default: the app URL). Over plain HTTP, point it at a port-forward so the password never
+# crosses the network unencrypted. SMOKE_RECIPIENT_EMAIL is the booking's recipient (SES sandbox: a verified inbox).
 #
 # Without Terraform state (CI), set APP_URL, API_URL, EKS_CLUSTER and AWS_REGION.
 set -uo pipefail
 source "$(dirname "$0")/lib.sh"
-require aws kubectl curl
+require aws kubectl curl jq
 
 failures=0
 pass() { printf '  \033[32mPASS\033[0m %s\n' "$*"; }
@@ -55,13 +60,36 @@ code="$(status "$api/api/v1/tracking/public/x?id=1%27%20OR%20%271%27%3D%271")"
 check "SQL injection probe blocked (got $code)" test "$code" = 403
 
 if [[ -n "${SMOKE_EMAIL:-}" && -n "${SMOKE_PASSWORD:-}" ]]; then
-  log "Sign-in"
-  body="$(printf '{"email":"%s","password":"%s"}' "$SMOKE_EMAIL" "$SMOKE_PASSWORD")"
-  response="$(curl -sS --max-time 15 -H 'content-type: application/json' -d "$body" "$app/api/v1/auth/login")"
-  token="$(printf '%s' "$response" | sed -n 's/.*"\(accessToken\|token\)":"\([^"]*\)".*/\2/p')"
-  check "login returns a token" test -n "$token"
-  if [[ -n "$token" ]]; then
-    check "token accepted by a protected endpoint" test "$(status -H "Authorization: Bearer $token" "$app/api/v1/notifications/unread-count")" = 200
+  signed="${SMOKE_API_URL:-$app}"
+  if [[ "$signed" == http://* && "$signed" != http://localhost* && "$signed" != http://127.0.0.1* ]]; then
+    die "refusing to send a password over plain HTTP to $signed: set SMOKE_API_URL to a port-forward"
+  fi
+  log "Signed in ($signed)"
+  # signed_call <name> <expected 2xx regex> curl-args...: fails on any other status or on AUTH_CHECK_UNAVAILABLE.
+  signed_call() {
+    local name="$1" want="$2"; shift 2
+    local out code body
+    out="$(curl -sS --max-time 20 -w $'\n%{http_code}' "$@")"; code="${out##*$'\n'}"; body="${out%$'\n'*}"
+    if [[ "$body" == *AUTH_CHECK_UNAVAILABLE* ]]; then fail "$name: AUTH_CHECK_UNAVAILABLE (gateway cannot check token state)"; return 1; fi
+    if [[ "$code" =~ ^($want)$ ]]; then pass "$name (got $code)"; LAST_BODY="$body"; return 0; fi
+    fail "$name (got $code)"; return 1
+  }
+  body="$(jq -nc --arg e "$SMOKE_EMAIL" --arg p "$SMOKE_PASSWORD" '{email:$e,password:$p}')"
+  if signed_call "login" '2[0-9][0-9]' -H 'content-type: application/json' -d "$body" "$signed/api/v1/auth/login"; then
+    token="$(jq -r '.token // .accessToken // empty' <<<"$LAST_BODY")"
+    check "login returns a token" test -n "$token"
+    auth=(-H "Authorization: Bearer $token")
+    signed_call "authenticated GET /api/v1/parcels/customer/me" '2[0-9][0-9]' "${auth[@]}" "$signed/api/v1/parcels/customer/me"
+    signed_call "authenticated GET /api/v1/notifications/unread-count" '2[0-9][0-9]' "${auth[@]}" "$signed/api/v1/notifications/unread-count"
+    ref="smoke-$(date -u +%Y%m%d%H%M%S)"
+    booking="$(jq -nc --arg r "$ref" --arg to "${SMOKE_RECIPIENT_EMAIL:-$SMOKE_EMAIL}" '{
+      recipientName: ($r + "-recipient"), recipientPhone: "0771234567", recipientEmail: $to,
+      recipientAddress: "12 Temple Rd, Kandy", pickupAddress: "45 Galle Rd, Colombo 03", description: ($r + "-parcel"),
+      weightKg: 2.5, parcelSize: "M", fragile: false, paymentMethod: "CASH", fromZoneCode: "ZONE_WP_COLOMBO",
+      toZoneCode: "ZONE_CP_KANDY", deliveryType: "STANDARD", senderName: ($r + "-sender"), senderPhone: "0711234567"}')"
+    if signed_call "authenticated POST /api/v1/parcels (booking $ref)" '2[0-9][0-9]' "${auth[@]}" -H 'content-type: application/json' -d "$booking" "$signed/api/v1/parcels"; then
+      log "booked $(jq -r '(.data // .).trackingNumber' <<<"$LAST_BODY")"
+    fi
   fi
 else
   warn "SMOKE_EMAIL/SMOKE_PASSWORD not set: sign-in not tested"
