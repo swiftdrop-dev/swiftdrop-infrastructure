@@ -50,6 +50,84 @@ auth-service does not have, and would answer 503 to signed-in users.
 
 Rollback: `helm rollback swiftdrop 10 -n swiftdrop` (the release running before this one). The migrations stay; the old images run on them.
 
+## Step 6 in detail: snapshot, repair, migration Jobs (prepared 2026-12-06, not run)
+
+All four migration Jobs must finish **before Stage A**: the new auth-service reads `users.token_version` (V5), and the
+new parcel, merchant and dispatch images fail Hibernate validation without V9–V10, V5–V6 and V3–V5. The old images keep
+working on the migrated schema (every change is additive or relaxes a constraint).
+
+Checked read-only on RDS against main `1ee6607` with Flyway 11.7.2: every applied row matches main's checksum except
+the two orphans (auth V4 `731404031`, parcel V7 `-145924211`). Each history table is owned by its service's DB user,
+which is also the Flyway user. merchant (V1–V4) and dispatch (V1–V2) need no repair.
+
+### 6a. RDS snapshot
+
+```bash
+aws rds create-db-snapshot --db-instance-identifier swiftdrop-prod-postgres \
+  --db-snapshot-identifier swiftdrop-pre-release-20261206 --query 'DBSnapshot.Status' --output text
+# expected: creating
+aws rds wait db-snapshot-available --db-snapshot-identifier swiftdrop-pre-release-20261206
+aws rds describe-db-snapshots --db-snapshot-identifier swiftdrop-pre-release-20261206 \
+  --query 'DBSnapshots[0].[Status,AllocatedStorage,SnapshotCreateTime]' --output text
+# expected: available  20  <time>   (a few minutes; single-AZ: I/O pauses for a few seconds at the start)
+```
+
+### 6b. Flyway repair, `auth_db` and `parcel_db` only (`scripts/flyway-cli.sh`, one-off pod, removed afterwards)
+
+```bash
+B=../swiftdrop-backend   # on main 1ee6607
+scripts/flyway-cli.sh auth info $B;   scripts/flyway-cli.sh parcel info $B     # read-only
+```
+Expected: auth V1–V3 `Success`, **V4 "create audit logs" `Missing`**, V5 `Pending`; parcel V0–V6 and V8 `Success`,
+**V7 "create parcel feedback" `Missing`**, V9 and V10 `Pending`. Anything else: stop.
+
+```bash
+scripts/flyway-cli.sh auth repair $B; scripts/flyway-cli.sh parcel repair $B
+```
+Expected, per database (version 4 for auth, 7 for parcel):
+```
+Repair of failed migration in Schema History table "public"."flyway_schema_history" not necessary. No failed migration detected.
+Repairing Schema History table for version "7" (Marking as DELETED)  ...
+Successfully repaired schema history table "public"."flyway_schema_history" (execution time …).
+Please ensure the previous contents of the deleted migrations are removed from the database, or moved into an existing migration.
+```
+History change: one **new** row per database, `type = DELETE`, same version/description/checksum as the orphan
+(auth `4 | create audit logs | DELETE | 731404031`, parcel `7 | create parcel feedback | DELETE | -145924211`).
+No existing row is modified; the tables `audit_logs` and `parcel_feedback` stay. Then `info` shows V4/V7 as `Deleted`.
+Undo: `DELETE FROM flyway_schema_history WHERE type = 'DELETE' AND version = '<4|7>'`, or the snapshot.
+
+### 6c. Migration Jobs (new images, aws-followups.md §8.1 recipe), in this order
+
+```bash
+reg=929529202246.dkr.ecr.ap-southeast-2.amazonaws.com
+for svc in auth-service parcel-service merchant-service dispatch-service; do
+  img=$reg/swiftdrop/$svc:1ee6607cb43e
+  kubectl -n swiftdrop get deploy "$svc" -o json | jq --arg img "$img" --arg n "migrate-$svc" '{
+    apiVersion: "batch/v1", kind: "Job", metadata: {name: $n},
+    spec: {backoffLimit: 0, ttlSecondsAfterFinished: 3600, template: {
+      metadata: {labels: {"app.kubernetes.io/part-of": "swiftdrop"}},
+      spec: (.spec.template.spec | .restartPolicy = "Never"
+        | .containers |= [.[0] | .image = $img | del(.livenessProbe, .readinessProbe, .startupProbe)
+          | .env += [{name: "SWIFTDROP_DB_MIGRATE", value: "true"}, {name: "SWIFTDROP_MIGRATION_MODE", value: "shared"},
+                     {name: "SWIFTDROP_SHARED_MIGRATION_CONFIRM", value: "yes"}, {name: "SWIFTDROP_MIGRATE_EXIT", value: "true"},
+                     {name: "SPRING_MAIN_WEB_APPLICATION_TYPE", value: "none"}]])}}}' | kubectl apply -f -
+  kubectl -n swiftdrop wait --for=condition=complete "job/migrate-$svc" --timeout=10m || break
+  kubectl -n swiftdrop logs "job/migrate-$svc" | grep -E "Migrating|Successfully applied|up to date|ERROR"
+done
+```
+Expected (the loop stops at the first Job that does not complete):
+
+| Job | Log lines | History afterwards |
+|---|---|---|
+| auth-service | `Migrating schema "public" to version "5 - users token version"`; `Successfully applied 1 migration … now at version v5` | V1–V3, V4 SQL + V4 DELETE, **V5** |
+| parcel-service | `… "9 - parcel contact emails"`, `… "10 - parcel pickup delivery coordinates"`; `Successfully applied 2 migrations … v10` | V0–V8 (V7 + DELETE), **V9, V10** |
+| merchant-service | `… "5 - merchant document files"`, `… "6 - merchant order status tracking"`; `Successfully applied 2 migrations … v6` | V1–V4, **V5, V6** |
+| dispatch-service | `… "3 - job zone code"`, `… "4 - courier cache optional contact"`, `… "5 - seed dispatch zones"`; `Successfully applied 3 migrations … v5` | V1–V2, **V3, V4, V5** |
+
+Each Job starts the full service once (without HTTP) and exits after migrating, so for a few seconds it behaves like an
+extra replica (queue consumers, outbox worker). Confirm each history with `scripts/flyway-cli.sh <auth|parcel> info`
+and the read-only psql pod for merchant and dispatch.
+
 ## Open before step 1
 
 - **No custom domain.** `swiftdrop.mooo.com` is not ours: bootstrap no longer creates its hosted zone, and
@@ -61,3 +139,8 @@ Rollback: `helm rollback swiftdrop 10 -n swiftdrop` (the release running before 
   account (case opened), then the existing CloudFront setup as a separate change. Admin/QA sign-in only through
   `kubectl port-forward`; Google sign-in is hidden on http (the frontend shows "needs a secure (HTTPS) connection").
   Fallback, not built: `docs/https-fallback-no-domain.md`.
+- **SES is in the sandbox: every recipient must be a verified identity.** During the demo, each parcel's recipient
+  email must be `dinethdilshan321@gmail.com` (the only verified inbox; the sender is `dinethdilshan64@gmail.com`).
+  Any other address: SES rejects the delivery-code email and the courier cannot complete the delivery. Add inboxes
+  with `ses_sandbox_recipients` in `terraform.tfvars` (each must click its verification link), or request SES
+  production access.
