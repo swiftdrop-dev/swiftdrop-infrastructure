@@ -59,3 +59,24 @@ resource "aws_route53_record" "dmarc" {
   ttl     = 600
   records = ["v=DMARC1; p=quarantine; rua=mailto:${var.alarm_email}"]
 }
+
+# Without a custom domain: the OTP sender is an email-address identity, and in the SES sandbox every recipient
+# must be verified too. Creating an identity makes AWS send its verification email.
+resource "aws_sesv2_email_identity" "sender" {
+  count          = var.ses_sender_email != "" ? 1 : 0
+  email_identity = var.ses_sender_email
+}
+
+resource "aws_sesv2_email_identity" "sandbox_recipient" {
+  for_each       = toset([for r in var.ses_sandbox_recipients : r if r != var.ses_sender_email])
+  email_identity = each.value
+}
+
+locals {
+  # Identities parcel-service may send as. In the sandbox SES also authorises against each recipient identity.
+  otp_ses_identity_arns = concat(
+    aws_sesv2_email_identity.sender[*].arn,
+    [for r in aws_sesv2_email_identity.sandbox_recipient : r.arn],
+    aws_sesv2_email_identity.domain[*].arn,
+  )
+}

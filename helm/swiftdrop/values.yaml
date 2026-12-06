@@ -60,7 +60,7 @@ global:
     port: 6379
 
   podBucket: ""         # required: proof-of-delivery photos (the chart does not render without it)
-  emailDomain: ""       # SES identity domain; parcel-service emails delivery codes from no-reply@<emailDomain>
+  otpMailFrom: ""       # full From address for delivery-code emails ("SwiftDrop <sender@…>"), an SES identity
 
   # Node label value (swiftdrop.io/workload) the application pods select: "apps" with a dedicated
   # system node group, "system" when one shared node group runs everything.
@@ -127,10 +127,10 @@ services:
     # Without a bucket the service would accept photos and discard them (D21), so the render fails instead.
     env:
       DELIVERY_PHOTO_BUCKET: '{{ required "global.podBucket is required: proof-of-delivery photos are stored there" .Values.global.podBucket }}'
-      # Delivery code (OTP) by email through SES (Pod Identity grants ses:SendEmail on the domain identity).
-      # Without a domain there is no identity: the sender stays "none" and OTP requests answer 503.
-      PARCEL_OTP_SENDER: '{{ if .Values.global.emailDomain }}ses{{ else }}none{{ end }}'
-      PARCEL_OTP_MAIL_FROM: '{{ if .Values.global.emailDomain }}SwiftDrop <no-reply@{{ .Values.global.emailDomain }}>{{ end }}'
+      # Delivery code (OTP) by email through SES (Pod Identity grants ses:SendEmail on the sender identity).
+      # Without a From address the sender stays "none" and OTP requests answer 503.
+      PARCEL_OTP_SENDER: '{{ if .Values.global.otpMailFrom }}ses{{ else }}none{{ end }}'
+      PARCEL_OTP_MAIL_FROM: '{{ .Values.global.otpMailFrom }}'
       # Customer booking API: quotes from pricing-service (in-cluster), CORS for the app origin.
       PRICING_BASE_URL: "http://pricing-service:8083"
       FRONTEND_ORIGIN: '{{ .Values.global.appScheme | default "https" }}://{{ .Values.global.appHost }}'

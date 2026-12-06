@@ -5,7 +5,7 @@ global:
   region: ap-southeast-2
   appHost: app.swiftdrop.example.com
   podBucket: swiftdrop-prod-pod-111122223333
-  emailDomain: swiftdrop.example.com
+  otpMailFrom: SwiftDrop <otp@example.com>
   apiHost: api.swiftdrop.example.com
   vpcCidr: 10.0.0.0/16
   publicSubnetCidrs: [10.0.0.0/24, 10.0.1.0/24, 10.0.2.0/24]

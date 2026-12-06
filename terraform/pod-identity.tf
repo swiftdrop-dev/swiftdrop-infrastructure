@@ -156,10 +156,10 @@ locals {
         resources = [aws_kms_key.main.arn]
       },
       {
-        # Delivery OTP emails (SES API v2 SendEmail, simple content). Without a domain there is no SES
-        # identity; the statement then names none and grants nothing.
+        # Delivery OTP emails (SES API v2 SendEmail, simple content), only as the sender identity (and, in the
+        # sandbox, to the verified recipients). Without a sender the statement names none and grants nothing.
         actions   = ["ses:SendEmail"]
-        resources = length(aws_sesv2_email_identity.domain) > 0 ? [aws_sesv2_email_identity.domain[0].arn] : ["arn:${local.partition}:ses:${local.region}:${local.account_id}:identity/none"]
+        resources = length(local.otp_ses_identity_arns) > 0 ? local.otp_ses_identity_arns : ["arn:${local.partition}:ses:${local.region}:${local.account_id}:identity/none"]
       },
     ]
     # Customer email through SES, SMS through SNS.
