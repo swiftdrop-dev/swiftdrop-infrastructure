@@ -131,3 +131,15 @@ Running now: Helm **revision 10**, backend `122478970948`, frontend `bdead041aa6
 | 42 | SES | `terraform apply -target=aws_sesv2_email_identity.sandbox_recipient`: one demo inbox identity (all demo recipients use it) | verified 13:06 UTC | `terraform destroy -target` |
 | 43 | SES | one OTP-style test email, sender → demo inbox (`aws sesv2 send-email`) | sent 13:06:31 UTC; arrival to be confirmed by the operator | n/a |
 | 44 | read-only | step 5 combined `terraform plan` + Helm render diff | 4 add, 4 change, 0 destroy; awaiting approval | n/a |
+
+Operator pre-approved steps 6a–9 on 2026-12-06 (stop on any deviation from the runbook's expected output; rollback to revision 10 approved).
+SES test email (13:06:31 UTC) arrived; alarm email subscription confirmed by the operator.
+
+| # | Target | Action | Result | Undo |
+|---|--------|--------|--------|------|
+| 45 | RDS | 6a: create snapshot `swiftdrop-pre-release-20261206` (started 13:21Z) | available 13:26Z, 20 GB | n/a |
+| 46 | auth_db, parcel_db | 6b: `flyway info` (read-only) | as expected: auth V1–V3 Success, V4 Missing, V5 Pending; parcel V0–V6, V8 Success, V7 Missing, V9–V10 Pending (first attempt failed before reaching the DB: helper path bug, fixed) | n/a |
+| 47 | auth_db, parcel_db | 6b: `flyway repair` | as expected: one new DELETE row each (auth rank 5 V4, parcel rank 10 V7), no other row changed; `info` shows V4/V7 Deleted | delete the DELETE rows, or the snapshot |
+| 48 | cluster | 6c: migration Jobs auth → parcel → merchant → dispatch, image `1ee6607cb43e` (first attempt landed in `default` ns: recipe lacked `-n`; never ran, deleted, recipe fixed) | all Complete 13:30–13:31Z: auth v5, parcel v10, merchant v6, dispatch v5; no Pending/Failed; 13 old pods Ready, 0 restarts | per migration: drop + delete history row; or the snapshot |
+| 49 | cluster | 7 Stage A: `helm upgrade --atomic` backend `1ee6607cb43e` (api-gateway held on `122478970948`), frontend `90f2519f6123` (started 13:33Z) | helm upgrade returned success 13:39Z (no atomic rollback); ALB serves the new frontend bundle, `/actuator/health` 200. Post-checks blocked: laptop public IP changed (EKS API allows only `admin_cidrs`), awaiting operator | `helm rollback swiftdrop 10` |
+| 50 | EKS | targeted apply: API allowlist `admin_cidrs` = 212.104.229.109/32 + 192.248.9.141/32 (laptop IP changed) (started 14:26Z) | 0 added, 1 changed 14:27Z; kubectl works again | re-apply with the old list |

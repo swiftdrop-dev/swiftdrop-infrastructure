@@ -8,6 +8,7 @@
 # restore (auth V4, parcel V7) as deleted. Migrations themselves run as per-service Jobs, not with this.
 set -euo pipefail
 svc="${1:?service: auth or parcel}"; cmd="${2:?command: info, validate or repair}"; backend="${3:?swiftdrop-backend path}"
+backend="$(cd "$backend" && pwd)"
 case "$svc" in auth|parcel) ;; *) echo "only auth or parcel" >&2; exit 2 ;; esac
 case "$cmd" in info|validate|repair) ;; *) echo "only info, validate or repair" >&2; exit 2 ;; esac
 ns=swiftdrop; U=$(tr a-z A-Z <<<"$svc"); name="flyway-$cmd-$svc"

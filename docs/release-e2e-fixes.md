@@ -110,7 +110,7 @@ for svc in auth-service parcel-service merchant-service dispatch-service; do
         | .containers |= [.[0] | .image = $img | del(.livenessProbe, .readinessProbe, .startupProbe)
           | .env += [{name: "SWIFTDROP_DB_MIGRATE", value: "true"}, {name: "SWIFTDROP_MIGRATION_MODE", value: "shared"},
                      {name: "SWIFTDROP_SHARED_MIGRATION_CONFIRM", value: "yes"}, {name: "SWIFTDROP_MIGRATE_EXIT", value: "true"},
-                     {name: "SPRING_MAIN_WEB_APPLICATION_TYPE", value: "none"}]])}}}' | kubectl apply -f -
+                     {name: "SPRING_MAIN_WEB_APPLICATION_TYPE", value: "none"}]])}}}' | kubectl -n swiftdrop apply -f -
   kubectl -n swiftdrop wait --for=condition=complete "job/migrate-$svc" --timeout=10m || break
   kubectl -n swiftdrop logs "job/migrate-$svc" | grep -E "Migrating|Successfully applied|up to date|ERROR"
 done
@@ -144,3 +144,7 @@ and the read-only psql pod for merchant and dispatch.
   Any other address: SES rejects the delivery-code email and the courier cannot complete the delivery. Add inboxes
   with `ses_sandbox_recipients` in `terraform.tfvars` (each must click its verification link), or request SES
   production access.
+- **kubectl stops working (`dial tcp …:443: i/o timeout`)**: the laptop's public IP changed and the EKS API only
+  allows `admin_cidrs`. Check with `curl -s https://checkip.amazonaws.com`, then run `scripts/allow-my-ip.sh`: it adds
+  that IP to `admin_cidrs`, shows a plan targeted at the cluster only (0 add, 1 change, 0 destroy), applies it after
+  you answer `y`, and waits until kubectl works (usually under a minute). The app itself stays up meanwhile.
