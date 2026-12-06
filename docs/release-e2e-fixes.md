@@ -57,5 +57,7 @@ Rollback: `helm rollback swiftdrop 10 -n swiftdrop` (the release running before 
 - **SES is in the sandbox.** The sender and every demo inbox must click their verification emails before any code
   is delivered (`aws sesv2 list-email-identities` shows `VerificationStatus`).
 - **No HTTPS yet.** CloudFront is still refused for this account (tested 2026-12-06: "Your account must be verified
-  before you can add new CloudFront resources"). Until AWS Support verifies it, the app stays on the ALB's plain-HTTP
-  name, or an NLB + Let's Encrypt setup is added (proposal in the release report).
+  before you can add new CloudFront resources"). Decision: plain HTTP on the ALB name until AWS Support verifies the
+  account (case opened), then the existing CloudFront setup as a separate change. Admin/QA sign-in only through
+  `kubectl port-forward`; Google sign-in is hidden on http (the frontend shows "needs a secure (HTTPS) connection").
+  Fallback, not built: `docs/https-fallback-no-domain.md`.
