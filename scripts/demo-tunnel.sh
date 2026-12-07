@@ -21,6 +21,10 @@ http.createServer((req, res) => {
   const up = http.request({ host: "127.0.0.1", port, method: req.method, path: req.url, headers: req.headers }, (r) => {
     res.writeHead(r.statusCode, r.headers); r.pipe(res);    // streamed: SSE works
   });
+  // The browser left (navigation, closed tab, cancelled fetch): close upstream too. Otherwise an SSE
+  // stream stays open on tracking-service (heartbeats keep reaching this proxy) and counts against
+  // the 5-streams-per-user limit until its 30-minute timeout.
+  res.on("close", () => { if (!res.writableFinished) up.destroy(); });
   up.on("error", (e) => { if (!res.headersSent) res.writeHead(502, { "content-type": "text/plain" }); res.end("tunnel: " + e.code); });
   req.pipe(up);
 }).listen(PORT, "127.0.0.1", () => console.log("SwiftDrop on http://localhost:" + PORT + " (Ctrl-C to stop)"));
