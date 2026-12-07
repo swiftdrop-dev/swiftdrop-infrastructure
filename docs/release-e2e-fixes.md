@@ -148,3 +148,49 @@ and the read-only psql pod for merchant and dispatch.
   allows `admin_cidrs`. Check with `curl -s https://checkip.amazonaws.com`, then run `scripts/allow-my-ip.sh`: it adds
   that IP to `admin_cidrs`, shows a plan targeted at the cluster only (0 add, 1 change, 0 destroy), applies it after
   you answer `y`, and waits until kubectl works (usually under a minute). The app itself stays up meanwhile.
+
+## Between demos: scale down and back up
+
+Cost at list price before credits: **about $0.95/hour** running (2026-12-05, the last complete day: $22.76; biggest
+items Amazon MQ $4.88, EC2 nodes $5.75, CloudWatch $4.50, EKS control plane $2.40). Scaled down, an estimated
+**$0.45–0.55/hour** remains: the EKS control plane, Amazon MQ, ElastiCache, the NAT gateway, the ALB and WAF, public
+IPv4 addresses and Secrets Manager cannot be paused without destroying them. Nothing is deleted below; data stays.
+
+**Scale down (after the demo):**
+```bash
+ng=$(aws eks list-nodegroups --cluster-name swiftdrop-prod --query 'nodegroups[0]' --output text)
+aws eks update-nodegroup-config --cluster-name swiftdrop-prod --nodegroup-name "$ng" \
+  --scaling-config minSize=0,desiredSize=0,maxSize=3
+aws rds stop-db-instance --db-instance-identifier swiftdrop-prod-postgres --query 'DBInstance.DBInstanceStatus' --output text
+# expected: stopping. AWS restarts a stopped instance by itself after 7 days: stop it again if the pause is longer.
+```
+The app is down while scaled down (the ALB answers 503). The node group's 0/0/3 differs from Terraform's 2/2/3:
+scale up before any `terraform apply`, or the apply puts the nodes back.
+
+**Scale up (at least 30 minutes before the demo), in this order:**
+```bash
+aws rds start-db-instance --db-instance-identifier swiftdrop-prod-postgres --query 'DBInstance.DBInstanceStatus' --output text
+aws rds wait db-instance-available --db-instance-identifier swiftdrop-prod-postgres     # 5–10 minutes
+ng=$(aws eks list-nodegroups --cluster-name swiftdrop-prod --query 'nodegroups[0]' --output text)
+aws eks update-nodegroup-config --cluster-name swiftdrop-prod --nodegroup-name "$ng" \
+  --scaling-config minSize=2,desiredSize=2,maxSize=3
+aws eks wait nodegroup-active --cluster-name swiftdrop-prod --nodegroup-name "$ng"
+kubectl wait --for=condition=Ready nodes --all --timeout=10m
+kubectl -n swiftdrop wait --for=condition=Ready pods -l app.kubernetes.io/part-of=swiftdrop --timeout=15m
+scripts/smoke-test.sh          # expected: all checks pass (the signed-in part needs the tunnel)
+```
+If kubectl times out first, the laptop's IP changed: `scripts/allow-my-ip.sh` (see "Open before step 1").
+
+## CloudWatch cost plan (proposed 2026-12-07, not applied)
+
+CloudWatch was $4.50 of $22.76 on 2026-12-05. Apps already log at INFO, so the log level gives nothing.
+
+| Change | Where | Saves (estimate) | Cost to us |
+|---|---|---|---|
+| Turn off enhanced Container Insights and Application Signals in the `amazon-cloudwatch-observability` add-on (`configuration_values`: `containerInsights.enhanced=false`, `applicationSignals` off; drop the `global.observability.applicationSignals` pod annotation) | `terraform/eks.tf`, Helm values | ~$2.2/day (ObservationUsage $1.36 + Application Signals $0.89 on 12-06) | No per-pod dashboards or service map; app logs and alarms stay |
+| EKS control-plane logs: `audit` only (drop api, authenticator, controllerManager, scheduler) | `terraform/eks.tf` `enabled_log_types` | most of the vended-logs $0.48/day | Less to debug control-plane problems with |
+| `log_retention_days` 7 → 3 | `terraform/variables.tf` | storage only, small | Logs older than 3 days are gone |
+| Retention (3–7 days) on the groups that keep logs forever: `/aws/application-signals/data`, the service-events groups, Amazon MQ, RDS | Terraform (`aws_cloudwatch_log_group` imports) or `aws logs put-retention-policy` | stops slow growth | none |
+
+Together roughly **$2.5–3/day** (about $0.10–0.12/hour). The alarms (`OK` today) do not depend on any of these.
+Apply as a separate, approved change: targeted `terraform plan`, review, apply.
