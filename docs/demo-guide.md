@@ -3,6 +3,10 @@
 **App:** `http://swiftdrop-prod-791731269.ap-southeast-2.elb.amazonaws.com` (public, plain HTTP: show it loading,
 but **never sign in on it**). Sign in only through the local tunnel, `http://localhost:18000`.
 
+**HTTPS (pending AWS Support):** the account may not create load balancers or CloudFront distributions yet, so
+`https://3-105-54-9.sslip.io` is not live. When AWS allows it, `scripts/deploy-https.sh traefik` and the steps in
+`docs/deployment-log.md` (rows 67-71) bring it up; until then everything below stays tunnel-based.
+
 **Accounts:** `~/.swiftdrop/qa2-accounts.env` (600). `qa2.<role>@swiftdrop.test` for customer, merchant, courier,
 dispatcher and admin; `QA2_PASSWORD` for all but admin, which has its own `QA2_ADMIN_PASSWORD`. Do not show the file.
 
@@ -15,14 +19,16 @@ verified inbox. Delivery codes come from `dinethdilshan64@gmail.com`; **check sp
 2. Start the tunnel and leave it running: `scripts/demo-tunnel.sh` (port-forwards plus a proxy on localhost:18000).
 3. Open one browser window per role. Sessions are per origin, so use separate browser profiles (or one normal, one
    private window, one other browser) for customer, dispatcher and courier; merchant and admin can reuse one later.
-4. Rehearse the merchant webhook once (step 6): it is the one flow the AWS E2E run does not cover.
+4. Webhook and auto-dispatch were rehearsed on AWS on 2026-12-07 (deployment log rows 80 and 83). Rehearse again
+   only if the release changed. If the tunnel ever answers 502, a port-forward lost its pod: it restarts itself
+   within seconds; reload the page.
 
 ## Just before presenting (within 10 minutes)
 
 1. `scripts/demo-precheck.sh`: qa2.courier on duty, a fresh Colombo location, in the courier directory, holding no
    offer. A location is "fresh" for 15 minutes: rerun it if more time passes before the dispatcher step.
 2. As qa2.customer, make one fresh booking (this is also demo step 1). Without it the dashboard may cycle through
-   older parcels and briefly lose live tracking (D41).
+   older parcels and briefly lose live tracking.
 3. `scripts/demo-precheck.sh SWF-2026-XXXXXXXX` with that tracking number: the dispatcher's candidate list must be
    non-empty and include qa2.courier. Expected: `ready`.
 4. Avoid reloading the customer dashboard several times within a minute (each reload opens live streams; the
@@ -46,8 +52,8 @@ verified inbox. Delivery codes come from `dinethdilshan64@gmail.com`; **check sp
    usually qa2.courier). Show the offer on the courier screen or as "assigned, pending acceptance" for the dispatcher;
    unanswered, it expires after 60 s and goes to the next courier. **Finish it**: accept and deliver it, or have
    the dispatcher cancel the job afterwards. An unanswered pinned job keeps being offered to one courier after
-   another, and each courier holding the offer drops out of the dispatcher's candidate lists. This path is covered
-   by the local D13 tests but was not run on AWS (D13 is excluded there): rehearse it once before the viva.
+   another, and each courier holding the offer drops out of the dispatcher's candidate lists. Rehearsed on AWS on
+   2026-12-07: offered to qa2.courier 3 s after booking (deployment log row 83).
 6. **Merchant order with API key and webhook** (qa2.merchant, "QA2 Demo Traders", approved):
    - `/merchant/api-keys`: create a key. It is shown once: copy it.
    - `/merchant/webhooks`: add an endpoint. It must be a **public HTTPS** URL (localhost, private addresses and plain
