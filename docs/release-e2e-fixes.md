@@ -1,11 +1,13 @@
 # Release: E2E verification fixes (backend #50, frontend #31)
 
-**State (2026-12-06):** PRs merged. Images in ECR: backend `1ee6607cb43e`, frontend `90f2519f6123`. Running: Helm
-revision 10 (backend `122478970948`, frontend `bdead041aa63`), which is the **rollback target**. Route 53 zone removed;
-no custom domain; plain HTTP until CloudFront is verified. Not yet applied: SES identities, step 1 below, migrations,
-release. The deployment log (rows 35–40 and "Pending") has the decisions and limitations.
+**State (2026-12-07): released.** Helm revision 15 runs backend `1ee6607cb43e` and frontend `90f2519f6123`.
+Rollback target: revision 10 (`helm rollback swiftdrop 10 -n swiftdrop`, recorded as a new revision; the migrations
+stay and the old images run on them). RDS snapshot before the migrations: `swiftdrop-pre-release-20261206`. E2E on
+AWS: run `aws20261207044923`, 84 passed (incl. expected failures D15, D18, D42), 4 skipped, 0 failed. No custom
+domain; plain HTTP until CloudFront is verified. Demo: `docs/demo-guide.md`. The deployment log (rows 35–65) has
+every step, decision and result; the steps below are kept as the record of how it was done.
 
-Prepared, not applied. Every step below needs approval before it runs. Background and the per-service details are in
+Every step below ran with the operator's approval (deployment log). Background and the per-service details are in
 `swiftdrop-backend/swiftdrop-e2e/docs/aws-followups.md` §8.
 
 ## What this branch changes
