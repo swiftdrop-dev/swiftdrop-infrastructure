@@ -14,11 +14,5 @@ dependencies:
 - name: metrics-server
   repository: https://kubernetes-sigs.github.io/metrics-server
   version: 3.14.0
-- name: traefik
-  repository: https://traefik.github.io/charts
-  version: 43.1.0
-- name: cert-manager
-  repository: https://charts.jetstack.io
-  version: v1.21.3
-digest: sha256:2928dc475281c172e6c326661bb7b5e9d162ec0c6f2cad2ecfbc068eab6c7f12
-generated: "2026-12-07T10:54:42.246733341+05:30"
+digest: sha256:5005d1839e98e168b6ce84385e9c963cd7a9c05efd38314fbe8421c0fee573f6
+generated: "2026-12-04T07:07:53.352206209+05:30"

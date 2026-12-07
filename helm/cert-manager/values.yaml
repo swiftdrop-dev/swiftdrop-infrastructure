@@ -1,0 +1,40 @@
+# cert-manager (chart jetstack/cert-manager v1.21.3), release "cert-manager" in namespace cert-manager. Issues and
+# renews the Let's Encrypt certificate of the HTTPS path (HTTP-01 through Traefik) and keeps it in a Secret, so
+# Traefik restarts and scale-to-zero never re-issue it (Let's Encrypt rate limits). The ClusterIssuer lives in
+# helm/swiftdrop (templates/public-ingress.yaml).
+crds:
+  enabled: true
+  keep: true
+resources:
+  requests: { cpu: 10m, memory: 48Mi }
+nodeSelector:
+  swiftdrop.io/workload: system
+tolerations:
+  - key: CriticalAddonsOnly
+    operator: Exists
+    effect: NoSchedule
+webhook:
+  resources:
+    requests: { cpu: 10m, memory: 32Mi }
+  nodeSelector:
+    swiftdrop.io/workload: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
+cainjector:
+  resources:
+    requests: { cpu: 10m, memory: 48Mi }
+  nodeSelector:
+    swiftdrop.io/workload: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
+startupapicheck:
+  nodeSelector:
+    swiftdrop.io/workload: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
