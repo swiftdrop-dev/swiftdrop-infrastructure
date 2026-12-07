@@ -1,0 +1,81 @@
+{{- $p := .Values.global.publicIngress }}
+{{- if and $p $p.enabled }}
+{{- $host := required "global.publicIngress.host is required" $p.host }}
+# HTTPS without CloudFront or a domain (docs/https-fallback-no-domain.md): Traefik behind an NLB on our Elastic
+# IPs, a Let's Encrypt certificate for {{ $host }} issued by cert-manager (HTTP-01) and kept in a Secret.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ $p.clusterIssuer }}
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: {{ $p.clusterIssuer }}-account-key
+    solvers:
+      - http01:
+          ingress:
+            ingressClassName: {{ $p.className }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: swiftdrop-https
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+  annotations:
+    cert-manager.io/cluster-issuer: {{ $p.clusterIssuer }}
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: {{ $p.className }}
+  tls:
+    - hosts: [{{ $host | quote }}]
+      secretName: swiftdrop-https-tls
+  rules:
+    - host: {{ $host | quote }}
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: api-gateway
+                port:
+                  name: http
+          {{- if and .Values.frontend.enabled .Values.frontend.ingress }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  name: http
+          {{- end }}
+---
+# cert-manager runs its HTTP-01 solver pod in this namespace; Traefik must reach it (default deny).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: acme-http01-solver
+  labels:
+    {{- include "swiftdrop.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $p.controllerNamespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 8089
+          protocol: TCP
+{{- end }}

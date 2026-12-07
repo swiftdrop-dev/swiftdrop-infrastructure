@@ -147,3 +147,31 @@ output "ci_runner_connection_arn" {
   description = "CodeConnections connection to complete once in the console (status starts PENDING)."
   value       = var.enable_ci_runner ? aws_codeconnections_connection.github[0].arn : ""
 }
+
+# HTTPS without CloudFront or a domain (var.public_https): the cluster-specific part of the Traefik release
+# (helm/traefik), written to helm/traefik/values-generated.yaml by scripts/render-values.sh. Traefik sits behind an
+# NLB on our Elastic IPs; an NLB only sends traffic to targets in its own Availability Zones.
+output "helm_traefik_values" {
+  value = var.public_https.enabled ? yamlencode({
+    service = {
+      annotations = {
+        "service.beta.kubernetes.io/aws-load-balancer-type"            = "external"
+        "service.beta.kubernetes.io/aws-load-balancer-nlb-target-type" = "ip"
+        "service.beta.kubernetes.io/aws-load-balancer-scheme"          = "internet-facing"
+        "service.beta.kubernetes.io/aws-load-balancer-name"            = "${local.name}-https"
+        "service.beta.kubernetes.io/aws-load-balancer-subnets"         = join(",", [for az in var.public_https.azs : local.public_https_subnets[az]])
+        "service.beta.kubernetes.io/aws-load-balancer-eip-allocations" = join(",", [for az in var.public_https.azs : aws_eip.ingress[az].allocation_id])
+        "service.beta.kubernetes.io/aws-load-balancer-attributes"      = "load_balancing.cross_zone.enabled=true"
+      }
+    }
+    affinity = {
+      nodeAffinity = {
+        requiredDuringSchedulingIgnoredDuringExecution = {
+          nodeSelectorTerms = [{ matchExpressions = [{
+            key = "topology.kubernetes.io/zone", operator = "In", values = var.public_https.azs
+          }] }]
+        }
+      }
+    }
+  }) : "{}"
+}

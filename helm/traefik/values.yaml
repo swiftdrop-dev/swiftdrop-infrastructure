@@ -1,0 +1,50 @@
+# Traefik (chart traefik/traefik 43.1.0, Traefik v3.8.0), release "traefik" in kube-system: the HTTPS path without
+# CloudFront or a domain (terraform var.public_https, docs/https-fallback-no-domain.md). It serves the swiftdrop
+# Ingress of class "traefik" behind an NLB on our Elastic IPs; the NLB annotations and the zone affinity come from
+# values-generated.yaml (terraform output helm_traefik_values). No WAF on this path: WAF cannot attach to an NLB.
+# Its own release, not part of helm/platform: upgrading the platform chart regenerates the Load Balancer
+# Controller's webhook certificate, which broke creating this Service in the same upgrade (deployment log row 69).
+deployment:
+  replicas: 2
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+ingressClass:
+  enabled: true
+  isDefaultClass: false   # Ingresses name their class explicitly
+  name: traefik
+providers:
+  kubernetesCRD:
+    enabled: false        # plain Ingress only
+  kubernetesIngress:
+    enabled: true
+ports:
+  web:
+    # Every plain-HTTP request goes to HTTPS, except ACME HTTP-01 challenges (served on HTTP).
+    allowACMEByPass: true
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    transport:
+      # Live-update streams (SSE) stay open for minutes: no write timeout, and an idle timeout well above the
+      # 20 s heartbeat. Traefik flushes text/event-stream responses as they arrive (no buffering).
+      respondingTimeouts:
+        readTimeout: 60s
+        writeTimeout: 0s
+        idleTimeout: 180s
+service:
+  spec:
+    loadBalancerClass: service.k8s.aws/nlb   # the AWS Load Balancer Controller provisions it
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }
+nodeSelector:
+  swiftdrop.io/workload: system
+tolerations:
+  - key: CriticalAddonsOnly
+    operator: Exists
+    effect: NoSchedule
