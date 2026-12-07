@@ -439,8 +439,8 @@ variable "ses_sender_email" {
     domain). AWS emails it a verification link; nothing is sent until it is verified. Empty: no sender, and OTP
     requests answer 503.
   EOT
-  type    = string
-  default = ""
+  type        = string
+  default     = ""
 }
 
 variable "ses_sandbox_recipients" {
@@ -448,6 +448,6 @@ variable "ses_sandbox_recipients" {
     While SES is in the sandbox, only verified addresses receive mail: one email-address identity per demo inbox
     that should get delivery codes. Each gets a verification link. Not needed once SES production access is granted.
   EOT
-  type    = list(string)
-  default = []
+  type        = list(string)
+  default     = []
 }
