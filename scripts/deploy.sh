@@ -31,7 +31,7 @@ log "Installing swiftdrop ($tag)"
 helm upgrade --install swiftdrop "$ROOT/helm/swiftdrop" \
   --namespace "$NAMESPACE" \
   -f "$ROOT/helm/swiftdrop/values-generated.yaml" \
-  --set global.imageTag="$tag" \
+  --set-string global.imageTag="$tag" \
   --wait --timeout 15m
 
 kubectl -n "$NAMESPACE" get deployments

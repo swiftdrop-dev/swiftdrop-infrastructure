@@ -11,12 +11,13 @@ variable "project" {
 }
 
 variable "hosted_zone_name" {
-  description = "Domain (or delegated subdomain) SwiftDrop is served under, e.g. swiftdrop.example.com."
+  description = "Domain (or delegated subdomain) SwiftDrop is served under, e.g. swiftdrop.example.com. Empty without a custom domain."
   type        = string
+  default     = ""
 }
 
 variable "create_hosted_zone" {
-  description = "Create the public Route 53 zone. Set false if the zone already exists in this account."
+  description = "Create the public Route 53 zone for hosted_zone_name. False without a custom domain, or if the zone already exists."
   type        = bool
-  default     = true
+  default     = false
 }

@@ -145,7 +145,7 @@ data "aws_iam_policy_document" "pod_identity_assume" {
 locals {
   # Least-privilege statements per service. Services not listed need no AWS access.
   service_policies = {
-    # Proof-of-delivery photos and receipts, through presigned URLs.
+    # Proof-of-delivery photos and receipts, through presigned URLs; the delivery code (OTP) by email.
     "parcel-service" = [
       {
         actions   = ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"]
@@ -154,6 +154,12 @@ locals {
       {
         actions   = ["kms:GenerateDataKey", "kms:Decrypt"]
         resources = [aws_kms_key.main.arn]
+      },
+      {
+        # Delivery OTP emails (SES API v2 SendEmail, simple content), only as the sender identity (and, in the
+        # sandbox, to the verified recipients). Without a sender the statement names none and grants nothing.
+        actions   = ["ses:SendEmail"]
+        resources = length(local.otp_ses_identity_arns) > 0 ? local.otp_ses_identity_arns : ["arn:${local.partition}:ses:${local.region}:${local.account_id}:identity/none"]
       },
     ]
     # Customer email through SES, SMS through SNS.

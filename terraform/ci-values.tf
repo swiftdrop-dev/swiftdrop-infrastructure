@@ -36,6 +36,8 @@ locals {
         port = 6379
       }
       podBucket = aws_s3_bucket.pod.id
+      # Full From address for delivery-code emails; empty without an SES sender (OTP requests then answer 503).
+      otpMailFrom = var.ses_sender_email != "" ? "SwiftDrop <${var.ses_sender_email}>" : ""
       # Matches the node group label in eks.tf.
       nodeWorkload = var.dedicated_system_nodes ? "apps" : "system"
     }

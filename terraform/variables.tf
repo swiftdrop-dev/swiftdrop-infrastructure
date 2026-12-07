@@ -432,3 +432,22 @@ variable "ci_runner_connection_ready" {
   type        = bool
   default     = false
 }
+
+variable "ses_sender_email" {
+  description = <<-EOT
+    Email address parcel-service sends delivery codes (OTP) from, as an SES email-address identity (no custom
+    domain). AWS emails it a verification link; nothing is sent until it is verified. Empty: no sender, and OTP
+    requests answer 503.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "ses_sandbox_recipients" {
+  description = <<-EOT
+    While SES is in the sandbox, only verified addresses receive mail: one email-address identity per demo inbox
+    that should get delivery codes. Each gets a verification link. Not needed once SES production access is granted.
+  EOT
+  type        = list(string)
+  default     = []
+}
