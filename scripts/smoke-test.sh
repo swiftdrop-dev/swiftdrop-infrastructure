@@ -29,8 +29,20 @@ check "all deployments available" bash -c \
   "kubectl -n $NAMESPACE get deploy -o jsonpath='{range .items[*]}{.status.availableReplicas}/{.spec.replicas}{\"\\n\"}{end}' | awk -F/ '\$1 < \$2 || \$1 == \"\" {bad=1} END {exit bad}'"
 check "external secrets synced" bash -c \
   "! kubectl -n $NAMESPACE get externalsecrets -o jsonpath='{range .items[*]}{.status.conditions[0].status}{\"\\n\"}{end}' | grep -qv True"
-check "ingress has an ALB" bash -c \
-  "kubectl -n $NAMESPACE get ingress swiftdrop -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' | grep -q elb.amazonaws.com"
+# The ALB Ingress (plain HTTP or CloudFront origin) and/or the HTTPS Ingress (Traefik behind an NLB).
+has_alb=0; has_https=0
+kubectl -n "$NAMESPACE" get ingress swiftdrop >/dev/null 2>&1 && has_alb=1
+kubectl -n "$NAMESPACE" get ingress swiftdrop-https >/dev/null 2>&1 && has_https=1
+if [[ $has_alb == 1 ]]; then
+  check "ingress has an ALB" bash -c \
+    "kubectl -n $NAMESPACE get ingress swiftdrop -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' | grep -q elb.amazonaws.com"
+fi
+if [[ $has_https == 1 ]]; then
+  check "HTTPS ingress has the NLB" bash -c \
+    "kubectl -n $NAMESPACE get ingress swiftdrop-https -o jsonpath='{.status.loadBalancer.ingress[0].hostname}' | grep -q elb.amazonaws.com"
+  check "TLS certificate issued (cert-manager Ready)" bash -c \
+    "kubectl -n $NAMESPACE get certificate swiftdrop-https-tls -o jsonpath='{.status.conditions[?(@.type==\"Ready\")].status}' | grep -qx True"
+fi
 
 status() { curl -sS -o /dev/null -w '%{http_code}' --max-time 15 "$@"; }
 ctype() { curl -sS -o /dev/null -w '%{content_type}' --max-time 15 "$@"; }
@@ -39,7 +51,11 @@ log "Frontend ($app)"
 check "SPA index served" test "$(status "$app/")" = 200
 check "client-side route served index.html" bash -c "[[ \"$(ctype "$app/parcels/does-not-exist")\" == text/html* ]]"
 if [[ "$app" == https://* ]]; then
-  check "HTTP redirects to HTTPS" test "$(status "${app/https:/http:}/")" = 301
+  # curl verifies the certificate: a 200 above already proves it is valid for this host.
+  check "HTTP redirects to HTTPS" bash -c "[[ \"$(status "${app/https:/http:}/")\" =~ ^(301|308)$ ]]"
+  days="$(echo | openssl s_client -connect "$(sed -E 's#https://([^/]+).*#\1#' <<<"$app"):443" -servername "$(sed -E 's#https://([^/:]+).*#\1#' <<<"$app")" 2>/dev/null \
+    | openssl x509 -noout -enddate 2>/dev/null | sed 's/notAfter=//' | xargs -I{} date -d {} +%s 2>/dev/null)"
+  check "certificate valid for 14+ more days" bash -c "[[ -n \"$days\" && $(( ${days:-0} - $(date +%s) )) -gt 1209600 ]]"
 else
   warn "app is served over plain HTTP (no CloudFront and no domain): TLS checks skipped"
 fi
@@ -55,9 +71,13 @@ for base in "${bases[@]}"; do
   check "$base protected endpoint needs a token (got $code)" bash -c "[[ $code =~ ^(401|403)$ ]]"
 done
 
-log "WAF"
-code="$(status "$api/api/v1/tracking/public/x?id=1%27%20OR%20%271%27%3D%271")"
-check "SQL injection probe blocked (got $code)" test "$code" = 403
+if [[ "$api" == *.sslip.io* ]]; then
+  warn "HTTPS through the NLB (Traefik): no WAF on this path (WAF cannot attach to an NLB)"
+else
+  log "WAF"
+  code="$(status "$api/api/v1/tracking/public/x?id=1%27%20OR%20%271%27%3D%271")"
+  check "SQL injection probe blocked (got $code)" test "$code" = 403
+fi
 
 if [[ -n "${SMOKE_EMAIL:-}" && -n "${SMOKE_PASSWORD:-}" ]]; then
   signed="${SMOKE_API_URL:-$app}"

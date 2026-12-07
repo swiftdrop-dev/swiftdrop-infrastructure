@@ -318,12 +318,25 @@ spec:
       ports:
         - port: {{ $svc.port }}
           protocol: TCP
-    {{- if $svc.ingress }}
+    {{- if and $svc.ingress (ne $g.ingress.albEnabled false) }}
     - from:
         {{- range ($g.ingress.sourceCidrs | default $g.publicSubnetCidrs) }}
         - ipBlock:
             cidr: {{ . }}
         {{- end }}
+      ports:
+        - port: {{ $svc.port }}
+          protocol: TCP
+    {{- end }}
+    {{- if and $svc.ingress $g.publicIngress $g.publicIngress.enabled }}
+    # Traefik (HTTPS path, global.publicIngress).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $g.publicIngress.controllerNamespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
       ports:
         - port: {{ $svc.port }}
           protocol: TCP

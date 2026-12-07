@@ -109,3 +109,94 @@ ciRbac:
   enabled: true
   namespace: swiftdrop
   group: "swiftdrop:ci-deployers"
+
+# HTTPS without CloudFront or a domain (terraform var.public_https, docs/https-fallback-no-domain.md).
+# Traefik serves the swiftdrop Ingress of class "traefik" behind an NLB on our Elastic IPs (the NLB annotations
+# and the zone affinity come from values-generated.yaml). No WAF on this path: WAF cannot attach to an NLB.
+traefik:
+  enabled: false
+  deployment:
+    replicas: 2
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ingressClass:
+    enabled: true
+    isDefaultClass: false   # Ingresses name their class explicitly
+    name: traefik
+  providers:
+    kubernetesCRD:
+      enabled: false        # plain Ingress only
+    kubernetesIngress:
+      enabled: true
+  ports:
+    web:
+      # Every plain-HTTP request goes to HTTPS, except ACME HTTP-01 challenges (served on HTTP).
+      allowACMEByPass: true
+      http:
+        redirections:
+          entryPoint:
+            to: websecure
+            scheme: https
+            permanent: true
+    websecure:
+      transport:
+        # Live-update streams (SSE) stay open for minutes: no write timeout; the idle timeout is well above the
+        # 20 s heartbeat. Traefik flushes text/event-stream responses as they arrive (no buffering).
+        respondingTimeouts:
+          readTimeout: 60s
+          writeTimeout: 0s
+          idleTimeout: 180s
+  service:
+    spec:
+      loadBalancerClass: service.k8s.aws/nlb   # the AWS Load Balancer Controller provisions it
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { memory: 256Mi }
+  nodeSelector:
+    swiftdrop.io/workload: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
+
+# Issues and renews the Let's Encrypt certificate (HTTP-01) and keeps it in a Secret, so restarts and
+# scale-to-zero never re-issue it (Let's Encrypt rate limits).
+cert-manager:
+  enabled: false
+  crds:
+    enabled: true
+    keep: true
+  resources:
+    requests: { cpu: 10m, memory: 48Mi }
+  nodeSelector:
+    swiftdrop.io/workload: system
+  tolerations:
+    - key: CriticalAddonsOnly
+      operator: Exists
+      effect: NoSchedule
+  webhook:
+    resources:
+      requests: { cpu: 10m, memory: 32Mi }
+    nodeSelector:
+      swiftdrop.io/workload: system
+    tolerations:
+      - key: CriticalAddonsOnly
+        operator: Exists
+        effect: NoSchedule
+  cainjector:
+    resources:
+      requests: { cpu: 10m, memory: 48Mi }
+    nodeSelector:
+      swiftdrop.io/workload: system
+    tolerations:
+      - key: CriticalAddonsOnly
+        operator: Exists
+        effect: NoSchedule
+  startupapicheck:
+    nodeSelector:
+      swiftdrop.io/workload: system
+    tolerations:
+      - key: CriticalAddonsOnly
+        operator: Exists
+        effect: NoSchedule

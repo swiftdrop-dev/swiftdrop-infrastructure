@@ -30,10 +30,11 @@ locals {
   domain_api_host = "${var.api_subdomain}.${var.hosted_zone_name}"
   app_host = (var.use_custom_domain ? local.domain_app_host
     : var.enable_cloudfront ? aws_cloudfront_distribution.app[0].domain_name
+    : var.public_https.enabled ? local.public_https_host
   : length(data.aws_lb.api) > 0 ? data.aws_lb.api[0].dns_name : "")
   api_host = var.use_custom_domain ? local.domain_api_host : ""
   # Without CloudFront and a domain there is no certificate: the ALB serves plain HTTP (stopgap).
-  app_scheme = var.use_custom_domain || var.enable_cloudfront ? "https" : "http"
+  app_scheme = var.use_custom_domain || var.enable_cloudfront || var.public_https.enabled ? "https" : "http"
   # Without a domain the API origin exists only after the Ingress created the ALB (api_origin_ready).
   api_origin_enabled = var.use_custom_domain || var.api_origin_ready
   # ALB placement: public subnets when internet-facing, the app subnets when internal.

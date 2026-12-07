@@ -101,7 +101,7 @@ locals {
 # CloudFront VPC origin in front of it. CloudFront places its endpoints in the ALB's private subnets;
 # the ALB admits only the VPC CIDR (Ingress inbound-cidrs).
 data "aws_lb" "api" {
-  count = !var.use_custom_domain && var.api_origin_ready ? 1 : 0
+  count = !var.use_custom_domain && var.api_origin_ready && local.alb_ingress_enabled ? 1 : 0
 
   name = var.alb_name
 }

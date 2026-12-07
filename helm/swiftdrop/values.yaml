@@ -41,6 +41,18 @@ global:
     loadBalancerName: swiftdrop-prod
     accessLogsBucket: ""
     sslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+    albEnabled: true    # false once the HTTPS path (publicIngress) replaces the ALB
+
+  # HTTPS without CloudFront or a domain: Traefik (helm/platform) behind an NLB, Let's Encrypt certificate
+  # from cert-manager (HTTP-01) for `host` (<elastic-ip-with-dashes>.sslip.io). Rendered by Terraform.
+  publicIngress:
+    enabled: false
+    host: ""
+    className: traefik
+    clusterIssuer: letsencrypt
+    controllerNamespace: kube-system
+  # Extra comma-separated CORS origins (the old ALB origin while both paths run).
+  extraCorsOrigins: ""
 
   database:
     host: ""            # Aurora writer endpoint
@@ -72,7 +84,7 @@ global:
 
 # Settings every service receives (ConfigMap swiftdrop-shared). Values are templated.
 shared:
-  CORS_ALLOWED_ORIGINS: '{{ .Values.global.appScheme | default "https" }}://{{ .Values.global.appHost }}'
+  CORS_ALLOWED_ORIGINS: '{{ .Values.global.appScheme | default "https" }}://{{ .Values.global.appHost }}{{ with .Values.global.extraCorsOrigins }},{{ . }}{{ end }}'
   CORS_ALLOW_LOCALHOST: "false"
   GOOGLE_VERIFY_ONLINE: "true"
   MERCHANT_WEBHOOK_ALLOW_LOCALHOST: "false"

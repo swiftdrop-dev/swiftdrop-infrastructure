@@ -113,6 +113,34 @@ output "helm_platform_values" {
     {
       prometheusScraper = { enabled = var.enable_managed_prometheus }
     },
+    {
+      # HTTPS without CloudFront or a domain (var.public_https): Traefik behind an NLB on our Elastic IPs.
+      traefik = {
+        enabled = var.public_https.enabled
+        service = {
+          annotations = var.public_https.enabled ? {
+            "service.beta.kubernetes.io/aws-load-balancer-type"            = "external"
+            "service.beta.kubernetes.io/aws-load-balancer-nlb-target-type" = "ip"
+            "service.beta.kubernetes.io/aws-load-balancer-scheme"          = "internet-facing"
+            "service.beta.kubernetes.io/aws-load-balancer-name"            = "${local.name}-https"
+            "service.beta.kubernetes.io/aws-load-balancer-subnets"         = join(",", [for az in var.public_https.azs : local.public_https_subnets[az]])
+            "service.beta.kubernetes.io/aws-load-balancer-eip-allocations" = join(",", [for az in var.public_https.azs : aws_eip.ingress[az].allocation_id])
+            "service.beta.kubernetes.io/aws-load-balancer-attributes"      = "load_balancing.cross_zone.enabled=true"
+          } : {}
+        }
+        # An NLB only sends traffic to targets in its own Availability Zones.
+        affinity = var.public_https.enabled ? {
+          nodeAffinity = {
+            requiredDuringSchedulingIgnoredDuringExecution = {
+              nodeSelectorTerms = [{ matchExpressions = [{
+                key = "topology.kubernetes.io/zone", operator = "In", values = var.public_https.azs
+              }] }]
+            }
+          }
+        } : {}
+      }
+      cert-manager = { enabled = var.public_https.enabled }
+    },
     # One shared node group (dedicated_system_nodes = false) carries no taint, and its label is
     # "system", so the chart's nodeSelector still matches; the tolerations are simply unused.
   ))

@@ -95,7 +95,7 @@ spec:
       ports:
         - port: {{ .Values.frontend.port }}
           protocol: TCP
-    {{- if .Values.frontend.ingress }}
+    {{- if and .Values.frontend.ingress (ne .Values.global.ingress.albEnabled false) }}
     # The ALB (IP targets) from its subnets.
     - from:
         {{- range (.Values.global.ingress.sourceCidrs | default .Values.global.publicSubnetCidrs) }}
@@ -105,5 +105,20 @@ spec:
       ports:
         - port: {{ .Values.frontend.port }}
           protocol: TCP
+    {{- end }}
+    {{- with .Values.global.publicIngress }}
+    {{- if and $.Values.frontend.ingress .enabled }}
+    # Traefik (HTTPS path, global.publicIngress).
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .controllerNamespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: {{ $.Values.frontend.port }}
+          protocol: TCP
+    {{- end }}
     {{- end }}
 {{- end }}

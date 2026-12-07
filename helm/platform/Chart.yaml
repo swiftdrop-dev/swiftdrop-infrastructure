@@ -25,3 +25,12 @@ dependencies:
   - name: metrics-server
     version: 3.14.0
     repository: https://kubernetes-sigs.github.io/metrics-server
+  # HTTPS without CloudFront or a domain (terraform var.public_https); off by default.
+  - name: traefik
+    version: 43.1.0
+    repository: https://traefik.github.io/charts
+    condition: traefik.enabled
+  - name: cert-manager
+    version: v1.21.3
+    repository: https://charts.jetstack.io
+    condition: cert-manager.enabled

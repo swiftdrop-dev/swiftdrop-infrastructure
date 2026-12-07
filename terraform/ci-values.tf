@@ -19,7 +19,18 @@ locals {
         wafAclArn        = aws_wafv2_web_acl.alb.arn
         loadBalancerName = var.alb_name
         accessLogsBucket = aws_s3_bucket.logs.id
+        albEnabled       = local.alb_ingress_enabled
       }
+      # HTTPS through Traefik (NLB on Elastic IPs) with a Let's Encrypt certificate: var.public_https.
+      publicIngress = {
+        enabled             = var.public_https.enabled
+        host                = local.public_https_host
+        className           = "traefik"
+        clusterIssuer       = "letsencrypt"
+        controllerNamespace = "kube-system"
+      }
+      # While both paths run, the old plain-HTTP ALB origin stays allowed for CORS.
+      extraCorsOrigins = var.public_https.enabled && length(data.aws_lb.api) > 0 ? "http://${data.aws_lb.api[0].dns_name}" : ""
       database = {
         host             = local.db_writer_endpoint
         readerHost       = local.db_reader_endpoint

@@ -451,3 +451,24 @@ variable "ses_sandbox_recipients" {
   type        = list(string)
   default     = []
 }
+
+variable "public_https" {
+  description = <<-EOT
+    HTTPS without CloudFront or a custom domain (docs/https-fallback-no-domain.md): an internet-facing NLB on
+    Elastic IPs in front of Traefik, with a Let's Encrypt certificate (cert-manager, HTTP-01) for
+    <first-elastic-ip-with-dashes>.sslip.io, which becomes the app host.
+    azs: the public subnets (by Availability Zone) the NLB uses, one Elastic IP each. The first AZ's Elastic IP
+    names the host, so keep it first. keep_alb: keep the plain-HTTP ALB Ingress while the new path is verified.
+  EOT
+  type = object({
+    enabled  = bool
+    azs      = list(string)
+    keep_alb = bool
+  })
+  default = { enabled = false, azs = [], keep_alb = true }
+
+  validation {
+    condition     = !var.public_https.enabled || length(var.public_https.azs) > 0
+    error_message = "public_https.azs needs at least one Availability Zone when public_https is enabled."
+  }
+}
