@@ -41,7 +41,7 @@ resource "aws_rds_cluster_parameter_group" "aurora" {
 module "aurora" {
   count   = var.database_mode == "aurora" ? 1 : 0
   source  = "terraform-aws-modules/rds-aurora/aws"
-  version = "9.16.1"
+  version = "10.4.2"
 
   name           = "${local.name}-aurora"
   engine         = "aurora-postgresql"
